@@ -79,7 +79,7 @@ __pycache__/
   "umbral_revisar_m": 5000,
   "suavizado_m": 50,
   "eps_agrupamiento_m": 3000,
-  "hex_m": 500
+  "hex_m": 700
 }
 ```
 
@@ -200,7 +200,7 @@ def clientes_sinteticos():
 @pytest.fixture
 def config():
     return {"radio_horeca_m": 1500, "k_vecinos": 15, "umbral_revisar_m": 5000,
-            "suavizado_m": 50, "eps_agrupamiento_m": 3000, "hex_m": 500}
+            "suavizado_m": 50, "eps_agrupamiento_m": 3000, "hex_m": 700}
 
 @pytest.fixture
 def rubros():

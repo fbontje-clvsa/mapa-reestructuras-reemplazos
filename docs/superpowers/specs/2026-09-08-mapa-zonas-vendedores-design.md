@@ -31,8 +31,9 @@ prioridad HORECA para bares.
 
 ## Limpieza
 
-- Coordenadas válidas: lat en [-56, -21], lon en [-74, -53]. Descarta 0,0
-  (1.595 casos) y valores sin decimal (5 casos). Reporta descartes por sucursal.
+- Coordenadas válidas: lat en [-56, -21], lon en [-74, -53]. Descarta coordenadas vacías
+  (5.021), en 0,0 (1.595), no numéricas (36) y fuera de rango (35): 6.687 en total.
+  Reporta descartes por sucursal.
 - Tipos de vendedor asignables: `MINORISTA PLAZA`, `MINORISTA CAMPA`,
   `ESPECIAL`. `HORECA` solo interviene en la regla de bares. `DIRECTO`,
   `EJEC DE CUENTAS` y vacío se excluyen de todo.
