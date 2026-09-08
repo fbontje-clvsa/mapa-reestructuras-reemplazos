@@ -27,7 +27,7 @@ Para verlo sin la grilla (lo que más tarda), en unos segundos:
 python generar_mapa.py --sin-grilla
 ```
 
-De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argentina; los 6.687 restantes se descartan (la mayoría con lat/lon en 0,0, es decir sin cargar). Quedándonos solo con los tipos de vendedor asignables (Plaza, Campaña, Especial) más los clientes HORECA, el mapa muestra 35.860 clientes, 156 vendedores y 16 sucursales.
+De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argentina; los 6.687 restantes quedan afuera por no tener coordenadas válidas: la mayoría vienen vacías (5.057), otras en 0,0 (1.595) y unas pocas con el punto decimal perdido. Quedándonos solo con los tipos de vendedor asignables (Plaza, Campaña, Especial) más los clientes HORECA, el mapa muestra 35.860 clientes, 156 vendedores y 16 sucursales.
 
 ## Cómo usar el mapa
 
@@ -90,11 +90,11 @@ Si el archivo de entrada ya tenía una columna con alguno de estos nombres, se c
 
 ### Cómo se decide el vendedor, en criollo
 
-Si el rubro es HORECA (bar, café, restorán, etc.) y hay clientes actuales de algún vendedor HORECA a menos de `radio_horeca_m` (1.500 m), el negocio se le asigna a ese vendedor. Si no hay HORECA cerca (o el rubro no lo es), se buscan los 15 clientes actuales más cercanos de vendedores Plaza/Campaña/Especial, que "votan" por su vendedor con un peso de `1 / (distancia_m + 50)` — así los más cercanos pesan más. Gana el vendedor más votado; la zona es la más frecuente entre esos vecinos. Un rubro que no figura en `rubros.csv` se trata como no-HORECA y el motivo dice "rubro desconocido".
+Si el rubro es HORECA (bar, café, restorán, etc.) y hay clientes actuales de algún vendedor HORECA a menos de `radio_horeca_m` (1.500 m), el negocio se le asigna a ese vendedor. Si no hay HORECA cerca (o el rubro no lo es), se buscan los 15 clientes actuales más cercanos de vendedores Plaza/Campaña/Especial, que "votan" por su vendedor con un peso de `1 / (distancia_m + 50)` — así los más cercanos pesan más. Gana el vendedor más votado; la zona es la más frecuente entre los vecinos del vendedor que ganó. Un rubro que no figura en `rubros.csv` se trata como no-HORECA y el motivo dice "rubro desconocido".
 
 ## Cómo ajustar `rubros.csv`
 
-Define qué rubros son HORECA y cuáles no. Se edita con Excel: CSV separado por `;`, columnas `rubro` y `es_horeca` (`SI`/`NO`). No importan mayúsculas, acentos ni espacios de más ("Café", "cafe" y "CAFÉ " son lo mismo). Para agregar un rubro, alcanza con agregar una fila; el cambio se aplica en la próxima corrida de `asignar.py` o `generar_mapa.py`.
+Define qué rubros son HORECA y cuáles no. Se edita con Excel o un editor de texto: CSV separado por `;`, columnas `rubro` y `es_horeca` (`SI`/`NO`), en UTF-8 (si lo editás en Excel, al guardar elegí "CSV UTF-8 (delimitado por comas)" y mantené el `;` como separador). No importan mayúsculas, acentos ni espacios de más ("Café", "cafe" y "CAFÉ " son lo mismo). Para agregar un rubro, alcanza con agregar una fila; el cambio se aplica en la próxima corrida de `asignar.py` o `generar_mapa.py`.
 
 ## Cómo ajustar `config.json`
 
