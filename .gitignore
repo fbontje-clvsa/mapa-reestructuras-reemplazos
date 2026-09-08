@@ -1,0 +1,8 @@
+base_clientes.csv
+zonas_vendedores.csv
+*_asignados.csv
+mapa.html
+__pycache__/
+.pytest_cache/
+*.pyc
+.superpowers/
