@@ -54,17 +54,19 @@ class Asignador:
 
     def _votar(self, indice, idx, lat, lon):
         """Devuelve (ranking, vecinos, sub, dist). ranking: lista de (legajo, puntaje) ordenada
-        por (puntaje desc, dist_min asc)."""
+        por (puntaje desc, dist_min asc, legajo asc)."""
         sub = indice.df.iloc[idx]
         dist = haversine_m(lat, lon, sub.lat.values, sub.lon.values)
-        orden = np.argsort(dist, kind="stable")
+        # Orden totalmente determinista: dist primero, luego legajo, luego zona
+        # (desempata coordenadas coincidentes de forma reproducible, p. ej. para el port a JS).
+        orden = np.lexsort((sub.zona.values, sub.legajo.values, dist))
         sub, dist = sub.iloc[orden], dist[orden]
         peso = 1.0 / (dist + self.cfg["suavizado_m"])
         puntaje, dmin = defaultdict(float), {}
         for leg, p, d in zip(sub.legajo.values, peso, dist):
             puntaje[leg] += p
             dmin.setdefault(leg, d)
-        ranking = sorted(puntaje.items(), key=lambda kv: (-kv[1], dmin[kv[0]]))
+        ranking = sorted(puntaje.items(), key=lambda kv: (-kv[1], dmin[kv[0]], kv[0]))
         vecinos = [dict(legajo=l, vendedor=v, zona=z, dist_m=round(float(d), 1))
                    for l, v, z, d in zip(sub.legajo.values, sub.vendedor.values, sub.zona.values, dist)]
         return ranking, vecinos, sub, dist
@@ -115,4 +117,10 @@ class Asignador:
             except (TypeError, ValueError):
                 r = _vacio("coordenadas inválidas")
             filas.append({k: r[k] for k in COLUMNAS_SALIDA})
-        return pd.concat([df.reset_index(drop=True), pd.DataFrame(filas, columns=COLUMNAS_SALIDA)], axis=1)
+        # Si el df de entrada ya trae una columna con el mismo nombre que una de salida
+        # (p. ej. "legajo", "zona"), renombrarla para evitar etiquetas duplicadas tras el concat.
+        entrada = df.reset_index(drop=True)
+        colisiones = {c: f"{c}_entrada" for c in entrada.columns if c in COLUMNAS_SALIDA}
+        if colisiones:
+            entrada = entrada.rename(columns=colisiones)
+        return pd.concat([entrada, pd.DataFrame(filas, columns=COLUMNAS_SALIDA)], axis=1)

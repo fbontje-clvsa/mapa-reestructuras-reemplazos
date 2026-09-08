@@ -66,3 +66,58 @@ def test_lote(asg):
     out = asg.asignar_lote(df, "lat", "lon", "rubro")
     assert list(out.columns) == ["nombre", "lat", "lon", "rubro"] + COLUMNAS_SALIDA
     assert list(out.legajo) == ["0001", "0009"]
+
+
+def test_lote_columnas_colisionan_con_salida(asg):
+    # El df de entrada ya trae "legajo" y "zona": no deben chocar con las columnas de salida.
+    df = pd.DataFrame({"nombre": ["a", "b"], "lat": [-32.9505, -32.9520], "lon": [-60.65, -60.65],
+                        "rubro": ["kiosco", "bar"], "legajo": ["ENT-1", "ENT-2"],
+                        "zona": ["ZONA-ENTRADA-1", "ZONA-ENTRADA-2"]})
+    out = asg.asignar_lote(df, "lat", "lon", "rubro")
+    assert list(out.columns) == ["nombre", "lat", "lon", "rubro", "legajo_entrada",
+                                  "zona_entrada"] + COLUMNAS_SALIDA
+    assert isinstance(out.legajo, pd.Series)
+    assert list(out.legajo) == ["0001", "0009"]
+    assert list(out.legajo_entrada) == ["ENT-1", "ENT-2"]
+    assert list(out.zona_entrada) == ["ZONA-ENTRADA-1", "ZONA-ENTRADA-2"]
+
+
+def test_desempate_determinista_por_legajo(config, rubros):
+    # Dos vendedores distintos con un cliente cada uno exactamente en el punto consultado:
+    # mismo peso, mismo puntaje total → debe ganar el legajo menor lexicográficamente.
+    lat, lon = -32.9000, -60.9000
+    filas = [
+        dict(cliente="X1", nombre="X1", tipo_cliente="TRADICIONAL", lat=lat, lon=lon,
+             zona="Z-Y", legajo="0005", vendedor="V5", tipo="MINORISTA PLAZA", sucursal="Rosario"),
+        dict(cliente="X2", nombre="X2", tipo_cliente="TRADICIONAL", lat=lat, lon=lon,
+             zona="Z-X", legajo="0003", vendedor="V3", tipo="MINORISTA PLAZA", sucursal="Rosario"),
+    ]
+    df = pd.DataFrame(filas)
+    r = Asignador(df, config, rubros).asignar(lat, lon, "kiosco")
+    assert r["legajo"] == "0003"
+    assert r["segundo_legajo"] == "0005"
+
+
+def test_zona_mayoria_gana(config, rubros):
+    # Un único vendedor (0007) con 3 vecinos en Z-A y 2 en Z-B → gana Z-A por mayoría.
+    lat0, lon0 = -32.800, -60.800
+    zonas = ["Z-A", "Z-A", "Z-A", "Z-B", "Z-B"]
+    filas = [dict(cliente=f"A{i}", nombre=f"A{i}", tipo_cliente="TRADICIONAL",
+                  lat=lat0 + (i + 1) * 0.0001, lon=lon0, zona=z, legajo="0007", vendedor="V7",
+                  tipo="MINORISTA PLAZA", sucursal="Rosario") for i, z in enumerate(zonas)]
+    df = pd.DataFrame(filas)
+    r = Asignador(df, config, rubros).asignar(lat0, lon0, "kiosco")
+    assert r["legajo"] == "0007" and r["zona"] == "Z-A"
+
+
+def test_zona_empate_gana_la_del_vecino_mas_cercano(config, rubros):
+    # Mismo vendedor (0008), 2 vecinos en Z-A y 2 en Z-B, empate 2-2 → gana la zona
+    # del vecino más cercano (Z-B, a 0.0001 de distancia).
+    lat0, lon0 = -32.800, -60.800
+    zonas = ["Z-B", "Z-A", "Z-A", "Z-B"]
+    filas = [dict(cliente=f"B{i}", nombre=f"B{i}", tipo_cliente="TRADICIONAL",
+                  lat=lat0 + (i + 1) * 0.0001, lon=lon0, zona=z, legajo="0008", vendedor="V8",
+                  tipo="MINORISTA PLAZA", sucursal="Rosario") for i, z in enumerate(zonas)]
+    df = pd.DataFrame(filas)
+    r = Asignador(df, config, rubros).asignar(lat0, lon0, "kiosco")
+    assert r["legajo"] == "0008" and r["zona"] == "Z-B"
