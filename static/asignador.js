@@ -10,6 +10,13 @@
   }
 
   const TIPOS_ASIGNABLES = new Set(["MINORISTA PLAZA", "MINORISTA CAMPA", "ESPECIAL"]);
+  const LAT_MIN = -56.0, LAT_MAX = -21.0, LON_MIN = -74.0, LON_MAX = -53.0;
+
+  function vacio(motivo) {
+    return { legajo: "", vendedor: "", tipo_vendedor: "", zona: "", sucursal: "", dist_vecino_m: null,
+             pct_ganador: null, segundo_legajo: "", segundo_vendedor: "", confianza: "SIN DATOS",
+             motivo, vecinos: [] };
+  }
 
   function cmpStr(a, b) {
     return a < b ? -1 : a > b ? 1 : 0;
@@ -61,6 +68,10 @@
     }
 
     function asignar(lat, lon, esHoreca) {
+      // Mismo chequeo de rango que gdt/asignador.py (tambien atrapa NaN, que falla toda comparacion).
+      if (!(lat >= LAT_MIN && lat <= LAT_MAX && lon >= LON_MIN && lon <= LON_MAX)) {
+        return vacio("coordenadas fuera de Argentina");
+      }
       const notas = [];
       if (esHoreca) {
         const cerca = conDistancias(hor, lat, lon).filter((p) => p.d <= cfg.radio_horeca_m);
@@ -71,9 +82,7 @@
         notas.push(`sin HORECA a ${cfg.radio_horeca_m} m`);
       }
       if (!min.length) {
-        return { legajo: "", vendedor: "", tipo_vendedor: "", zona: "", sucursal: "", dist_vecino_m: null,
-                 pct_ganador: null, segundo_legajo: "", segundo_vendedor: "", confianza: "SIN DATOS",
-                 motivo: ["sin clientes de referencia", ...notas].join("; "), vecinos: [] };
+        return vacio(["sin clientes de referencia", ...notas].join("; "));
       }
       const pares = conDistancias(min, lat, lon).sort(cmpVecino).slice(0, Math.min(cfg.k_vecinos, min.length));
       const v = votar(pares);

@@ -1,10 +1,12 @@
+import math
 from collections import Counter, defaultdict
 
 import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
-from gdt.datos import TIPOS_ASIGNABLES, TIPO_HORECA, normalizar_rubro
+from gdt.datos import (LAT_MAX, LAT_MIN, LON_MAX, LON_MIN, TIPOS_ASIGNABLES, TIPO_HORECA,
+                       normalizar_rubro)
 from gdt.geo import a_unitario, arco_a_cuerda, haversine_m
 
 COLUMNAS_SALIDA = ["legajo", "vendedor", "tipo_vendedor", "zona", "sucursal", "dist_vecino_m",
@@ -89,6 +91,11 @@ class Asignador:
 
     def asignar(self, lat, lon, rubro=None, es_horeca=None):
         lat, lon = float(lat), float(lon)
+        if math.isnan(lat) or math.isnan(lon):
+            raise ValueError("coordenadas no numéricas")
+        if not (LAT_MIN <= lat <= LAT_MAX and LON_MIN <= lon <= LON_MAX):
+            # Tipico cuando vienen lat/lon invertidas o con el separador decimal mal leido.
+            return _vacio("coordenadas fuera de Argentina")
         notas = []
         if es_horeca is None:
             es_horeca, conocido = self.es_horeca(rubro)

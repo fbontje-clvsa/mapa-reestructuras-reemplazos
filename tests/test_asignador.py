@@ -121,3 +121,21 @@ def test_zona_empate_gana_la_del_vecino_mas_cercano(config, rubros):
     df = pd.DataFrame(filas)
     r = Asignador(df, config, rubros).asignar(lat0, lon0, "kiosco")
     assert r["legajo"] == "0008" and r["zona"] == "Z-B"
+
+
+def test_coordenadas_fuera_de_argentina(asg):
+    # lat/lon invertidas: (-60.65, -32.95) cae fuera del recuadro de Argentina.
+    r = asg.asignar(-60.65, -32.95, "kiosco")
+    assert r["confianza"] == "SIN DATOS" and r["legajo"] == ""
+    assert "fuera de Argentina" in r["motivo"]
+    assert r["dist_vecino_m"] is None and r["vecinos"] == []
+
+
+def test_lote_coordenadas_invalidas(asg):
+    # None, texto y NaN caen en el except (TypeError, ValueError) de asignar_lote.
+    df = pd.DataFrame({"lat": [None, "abc", float("nan")], "lon": [-60.65, -60.65, -60.65],
+                       "rubro": ["kiosco", "kiosco", "kiosco"]})
+    out = asg.asignar_lote(df, "lat", "lon", "rubro")
+    assert list(out.confianza) == ["SIN DATOS"] * 3
+    assert list(out.motivo) == ["coordenadas inválidas"] * 3
+    assert list(out.legajo) == ["", "", ""]

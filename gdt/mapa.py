@@ -8,9 +8,14 @@ from gdt.datos import TIPOS_ASIGNABLES, TIPO_HORECA
 
 
 def color_para(indice):
+    """Color estable para el vendedor numero `indice` DENTRO de su sucursal.
+
+    El angulo aureo separa los tonos y la escalera de luminosidad de 4 pasos evita que dos
+    vendedores vecinos en el orden queden casi identicos (el mapa se mira de a una sucursal).
+    """
     h = (indice * 137.508) % 360 / 360
     s = 0.65 if indice % 2 == 0 else 0.8
-    l = 0.45 if indice % 3 else 0.55
+    l = (0.35, 0.45, 0.55, 0.65)[indice % 4]
     r, g, b = colorsys.hls_to_rgb(h, l, s)
     return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
 
@@ -20,9 +25,14 @@ def armar_datos(clientes, poligonos, grilla, config):
     clientes = clientes[clientes.tipo.isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     sucursales = sorted(clientes.sucursal.unique())
     vend = (clientes.groupby("legajo").agg(nombre=("vendedor", "first"), tipo=("tipo", "first"),
-                                           sucursal=("sucursal", "first")).sort_index())
-    vendedores = {leg: dict(nombre=r.nombre, tipo=r.tipo, sucursal=r.sucursal, color=color_para(i))
-                  for i, (leg, r) in enumerate(vend.iterrows())}
+                                           sucursal=("sucursal", "first"))
+            .reset_index().sort_values(["sucursal", "legajo"]))
+    # El indice de color es la posicion DENTRO de la sucursal, no la global: en el mapa se compara
+    # un vendedor contra los de su misma sucursal, asi que ahi es donde los colores deben separarse.
+    vend["idx"] = vend.groupby("sucursal").cumcount()
+    vendedores = {r.legajo: dict(nombre=r.nombre, tipo=r.tipo, sucursal=r.sucursal,
+                                 color=color_para(int(r.idx)))
+                  for r in vend.itertuples()}
     por_suc = {}
     for suc, g in clientes.groupby("sucursal"):
         # fillna en todo texto: un NaN se serializaria como el literal NaN, que no es JSON valido.

@@ -1,4 +1,6 @@
+import itertools
 import json
+import math
 from pathlib import Path
 
 from gdt.asignador import Asignador
@@ -8,9 +10,22 @@ from gdt.zonas import grilla_dominio, poligonos_por_vendedor
 RAIZ = Path(__file__).resolve().parents[1]
 
 
+def _rgb(hexa):
+    return tuple(int(hexa[i:i + 2], 16) for i in (1, 3, 5))
+
+
 def test_color_para_estable_y_distinto():
     assert color_para(0) == color_para(0) and color_para(0) != color_para(1)
     assert color_para(3).startswith("#") and len(color_para(3)) == 7
+
+
+def test_color_para_bien_separados_en_los_primeros_40():
+    # 40 > el maximo de vendedores por sucursal: dentro de una sucursal ningun par debe
+    # quedar visualmente parecido (distancia euclidea en RGB >= 12).
+    colores = [color_para(i) for i in range(40)]
+    assert len(set(colores)) == 40
+    peor = min(math.dist(_rgb(a), _rgb(b)) for a, b in itertools.combinations(colores, 2))
+    assert peor >= 12, f"par de colores demasiado parecido: distancia {peor:.1f}"
 
 
 def _sin_literales(constante):
@@ -31,11 +46,14 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     assert len(datos["clientes"]["Rosario"]) == 25
     assert datos["clientes"]["Rosario"][0][2] in datos["vendedores"]
     assert datos["clientes"]["Rosario"][0][4] == ""       # tipo_cliente nulo, nunca NaN
+    colores = [v["color"] for v in datos["vendedores"].values()]
+    assert len(set(colores)) == 3                        # un color distinto por vendedor
     html = renderizar(datos, RAIZ / "static" / "plantilla.html", RAIZ / "static" / "asignador.js")
     assert "__DATOS__" not in html and "__ASIGNADOR_JS__" not in html
     assert "crearAsignador" in html and "L.map" in html and "PLAZA UNO" in html
     linea = html.split("const DATOS = ", 1)[1].split(";\n", 1)[0]
     assert "</script>" not in linea and "<\\/script>" in linea   # el </ va escapado
-    assert html.count("</script>") == 4                          # los 4 cierres de la plantilla
+    assert html.count("</script>") == 5                          # los 5 cierres de la plantilla
+    assert "No se pudo cargar el mapa: hace falta conexión a internet" in html   # aviso sin Leaflet
     embebido = json.loads(linea, parse_constant=_sin_literales)  # estricto: sin NaN/Infinity
     assert embebido["clientes"]["Rosario"][1][5] == "BAR </script> S.A."

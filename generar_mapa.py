@@ -27,6 +27,11 @@ def main(argv=None):
     clientes, descartados = cargar_clientes(a.clientes, a.zonas)
     print(f"{len(clientes)} clientes geolocalizados; {len(descartados)} descartados sin coordenadas válidas")
     print(descartados.groupby("sucursal").size().sort_values(ascending=False).to_string())
+    # Conteo barato de filas del CSV (una linea por cliente) para saber cuantos con coordenadas
+    # validas quedaron afuera por el tipo de vendedor (DIRECTO, EJEC DE CUENTAS o sin tipo).
+    total_filas = sum(1 for _ in open(a.clientes, encoding="utf-8-sig")) - 1
+    print(f"{total_filas - len(descartados) - len(clientes)} clientes con coordenadas válidas "
+          f"quedaron fuera por el tipo de vendedor (DIRECTO, EJEC DE CUENTAS o sin tipo)")
     asg = Asignador(clientes, cfg, cargar_rubros(a.rubros))
     polis = poligonos_por_vendedor(clientes, cfg["eps_agrupamiento_m"])
     print(f"{len(polis)} polígonos ({time.time()-t0:.0f} s)")

@@ -6,6 +6,7 @@
 <title>GDT · Zonas de vendedores</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>if (typeof L === "undefined") { document.addEventListener("DOMContentLoaded", () => { document.body.innerHTML = '<p style="font:16px system-ui;padding:24px">No se pudo cargar el mapa: hace falta conexión a internet (o acceso a cdnjs.cloudflare.com) para descargar Leaflet y los mosaicos del mapa.</p>'; }); }</script>
 <style>
   :root { --panel: #ffffff; --texto: #1f2937; --borde: #e5e7eb; --acento: #2563eb; }
   html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, Segoe UI, Roboto, sans-serif; color: var(--texto); }
@@ -61,6 +62,7 @@ const DATOS = __DATOS__;
 </script>
 <script>
 (function () {
+  if (typeof L === "undefined") return;   // sin Leaflet no hay mapa: ya se mostró el aviso de arriba
   const cfg = Object.assign({}, DATOS.config);
   const V = DATOS.vendedores;
   const todos = [];

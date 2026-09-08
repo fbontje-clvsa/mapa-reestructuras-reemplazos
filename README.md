@@ -9,9 +9,15 @@ No hace falta saber programar: alcanza con tener Python instalado y correr los c
 
 ## Requisitos
 
-- Python 3.12 (o similar) con las dependencias del proyecto instaladas.
+- Python 3.12 (o similar). Las dependencias se instalan una sola vez, desde esta carpeta:
+
+  ```
+  pip install -r requirements.txt
+  ```
+
 - `base_clientes.csv` y `zonas_vendedores.csv` en esta carpeta (base de clientes y padrón de vendedores; nunca se modifican, solo se leen).
-- Internet solo para que el mapa muestre las calles de fondo — los datos de clientes y vendedores quedan siempre en tu computadora.
+- Internet para abrir el mapa: `mapa.html` descarga la librería Leaflet de `cdnjs.cloudflare.com` y las calles de fondo de OpenStreetMap. Sin conexión el mapa avisa que no pudo cargarse. Los datos de clientes y vendedores viajan dentro del archivo y nunca salen de tu computadora.
+- Node solo para el test de paridad entre Python y JavaScript (`python -m pytest -q`); no hace falta para usar la herramienta.
 
 ## Cómo regenerar el mapa
 
@@ -115,7 +121,7 @@ Después de cambiar cualquiera de estos valores hay que volver a correr `generar
 python -m pytest -q
 ```
 
-Corre 34 tests: limpieza de datos, regla de asignación, CSV de salida, polígonos de zona, grilla del mapa, y paridad entre la lógica en Python y en JavaScript del popup. El test de paridad JS necesita tener Node instalado; sin Node ese test se salta o falla, sin afectar al resto.
+Corre 45 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, y paridad entre la lógica en Python y en JavaScript del popup. El test de paridad JS necesita tener Node instalado; sin Node ese test se salta o falla, sin afectar al resto.
 
 ## Limitaciones
 
