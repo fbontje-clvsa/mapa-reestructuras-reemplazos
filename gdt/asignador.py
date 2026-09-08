@@ -113,7 +113,7 @@ class Asignador:
             return _vacio("; ".join(["sin clientes de referencia"] + notas))
         ranking, vecinos, sub, dist = self._votar(self.min, idx, lat, lon)
         n_gan = int((sub.legajo == ranking[0][0]).sum())
-        motivo = "; ".join(notas + [f"{n_gan} de {len(idx)} vecinos"])
+        motivo = "; ".join(notas + [f"{n_gan} de {len(idx)} clientes cercanos son de este vendedor"])
         return self._resultado(ranking, vecinos, sub, dist, motivo)
 
     def asignar_lote(self, df, col_lat, col_lon, col_rubro):

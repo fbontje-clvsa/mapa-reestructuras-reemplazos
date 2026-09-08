@@ -176,7 +176,7 @@ const DATOS = __DATOS__;
       <div>${r.motivo} · ${r.pct_ganador != null ? Math.round(r.pct_ganador * 100) + "% del puntaje" : ""}</div>
       ${r.segundo_legajo ? `<div>2º: ${r.segundo_vendedor} (${r.segundo_legajo})</div>` : ""}
       <div style="margin-top:4px;color:#6b7280">${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}${esHoreca ? " · simulado como HORECA" : ""}</div>
-      <details><summary>Vecinos que votaron</summary><table>${vecinos}</table></details></div>`;
+      <details><summary>Clientes cercanos que definen la asignación</summary><table>${vecinos}</table></details></div>`;
     marcador = L.marker(e.latlng).addTo(mapa).bindPopup(html, { maxWidth: 360 }).openPopup();
   });
 

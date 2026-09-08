@@ -87,7 +87,7 @@
       const pares = conDistancias(min, lat, lon).sort(cmpVecino).slice(0, Math.min(cfg.k_vecinos, min.length));
       const v = votar(pares);
       const nGan = pares.filter((p) => p.c.legajo === v.ranking[0][0]).length;
-      return resultado(v, [...notas, `${nGan} de ${pares.length} vecinos`].join("; "));
+      return resultado(v, [...notas, `${nGan} de ${pares.length} clientes cercanos son de este vendedor`].join("; "));
     }
 
     return { asignar };

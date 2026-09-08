@@ -15,7 +15,7 @@ def test_kiosco_cerca_de_plaza_va_a_plaza(asg):
     assert r["zona"] == "Z-P1" and r["confianza"] == "OK"
     assert r["segundo_legajo"] == "0002"
     assert 0.5 < r["pct_ganador"] <= 1.0
-    assert r["motivo"].endswith("de 15 vecinos")
+    assert r["motivo"].endswith("de 15 clientes cercanos son de este vendedor")
 
 
 def test_directo_no_vota(asg):
