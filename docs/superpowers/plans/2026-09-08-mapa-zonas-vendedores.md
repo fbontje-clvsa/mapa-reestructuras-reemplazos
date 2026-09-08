@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Los CSV de entrada están en `latin-1`; nunca se modifican.
+- Los CSV de entrada están en `UTF-8`; nunca se modifican.
 - Coordenadas válidas: lat en `[-56, -21]`, lon en `[-74, -53]`.
 - Tipos asignables: `MINORISTA PLAZA`, `MINORISTA CAMPA`, `ESPECIAL`. `HORECA` solo en la regla de bares. `DIRECTO`, `EJEC DE CUENTAS` y vacío se excluyen.
 - Config por defecto: `radio_horeca_m=1500`, `k_vecinos=15`, `umbral_revisar_m=5000`, `suavizado_m=50`, `eps_agrupamiento_m=3000`, `hex_m=500`.

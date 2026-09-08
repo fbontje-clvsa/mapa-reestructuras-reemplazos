@@ -27,7 +27,7 @@ def cargar_rubros(path) -> dict:
             for r, h in zip(df["rubro"], df["es_horeca"]) if normalizar_rubro(r)}
 
 def cargar_zonas(path) -> pd.DataFrame:
-    z = pd.read_csv(path, dtype=str, encoding="latin-1").fillna("")
+    z = pd.read_csv(path, dtype=str, encoding="utf-8-sig").fillna("")
     z = z.rename(columns={"NOMBRE_ZONA": "nombre_zona", "ZONA": "zona", "LEGAJO_VENDEDOR": "legajo",
                           "NOMBRE_VENDEDOR": "vendedor", "TIPO_VENDEDOR": "tipo", "SUCURSAL": "sucursal"})
     for c in ["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal"]:
@@ -44,7 +44,7 @@ def limpiar_coordenadas(df, col_lat="latitud", col_lon="longitud"):
     return limpio, df[~ok].copy()
 
 def cargar_clientes(path_clientes, path_zonas):
-    c = pd.read_csv(path_clientes, dtype=str, encoding="latin-1", low_memory=False)
+    c = pd.read_csv(path_clientes, dtype=str, encoding="utf-8-sig", low_memory=False)
     ok, descartados = limpiar_coordenadas(c)
     z = cargar_zonas(path_zonas)
     m = ok.merge(z, left_on="zona_ventas", right_on="nombre_zona", how="left", suffixes=("", "_zona"))

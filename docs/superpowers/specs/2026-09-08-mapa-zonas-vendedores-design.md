@@ -12,12 +12,12 @@ prioridad HORECA para bares.
 
 ## Entradas
 
-- `base_clientes.csv` (latin-1, 42.919 clientes activos). Columnas usadas:
+- `base_clientes.csv` (UTF-8, 42.919 clientes activos). Columnas usadas:
   `cliente`, `nombre`, `tipo_cliente`, `latitud`, `longitud`, `zona_ventas`,
   `sucursal`, `ciudad`, `VENTAS_ULT12_MESES`. Aviso: `legajo_vendedor` trae el
   nombre y `vendedor` trae el legajo (están cruzadas); no se usan, el legajo
   se toma de la tabla de zonas.
-- `zonas_vendedores.csv` (latin-1, 444 zonas, 208 vendedores). Columnas:
+- `zonas_vendedores.csv` (UTF-8, 444 zonas, 208 vendedores). Columnas:
   `ZONA`, `NOMBRE_ZONA`, `LEGAJO_VENDEDOR`, `NOMBRE_VENDEDOR`, `TIPO_VENDEDOR`,
   `SUCURSAL`. Join: `base_clientes.zona_ventas == zonas.NOMBRE_ZONA` (100%).
 - `config.json`: `radio_horeca_m` (1500), `k_vecinos` (15),
