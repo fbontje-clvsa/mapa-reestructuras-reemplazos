@@ -31,11 +31,19 @@ def test_cargar_zonas_y_clientes(tmp_path):
     assert list(z.columns) == ["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal"]
     assert z.loc[z.zona == "002110", "legajo"].item() == "0000003035"
 
-    cols = ["cliente", "nombre", "tipo_cliente", "latitud", "longitud", "zona_ventas", "sucursal", "estado"]
-    filas = [["1", "A", "TRADICIONAL", "-32.95", "-60.65", "ZONA 021-10", "Rosario", "ACTIVO"],
-             ["2", "B", "BAR PUBLICO", "-32.96", "-60.66", "ZONA 021-42", "Rosario", "ACTIVO"],
-             ["3", "C", "SUPERMERCADO", "-34.60", "-58.40", "ZONA 011-03", "Casa Central", "ACTIVO"],
-             ["4", "D", "TRADICIONAL", "0.000000000", "0.000000000", "ZONA 021-10", "Rosario", "ACTIVO"]]
+    # vendedor / legajo_vendedor: columnas propias del cliente, deliberadamente cruzadas
+    # (como en base_clientes.csv real) para probar que cargar_clientes las ignora y usa
+    # siempre la tabla de zonas como fuente de verdad.
+    cols = ["cliente", "nombre", "tipo_cliente", "latitud", "longitud", "zona_ventas", "sucursal",
+            "estado", "vendedor", "legajo_vendedor"]
+    filas = [["1", "A", "TRADICIONAL", "-32.95", "-60.65", "ZONA 021-10", "Rosario", "ACTIVO",
+              "0000003035", "JORGE ROMERO"],
+             ["2", "B", "BAR PUBLICO", "-32.96", "-60.66", "ZONA 021-42", "Rosario", "ACTIVO",
+              "0020000428", "JONATAN CASALES"],
+             ["3", "C", "SUPERMERCADO", "-34.60", "-58.40", "ZONA 011-03", "Casa Central", "ACTIVO",
+              "0000001894", "FERNANDO RIVERA"],
+             ["4", "D", "TRADICIONAL", "0.000000000", "0.000000000", "ZONA 021-10", "Rosario", "ACTIVO",
+              "0000003035", "JORGE ROMERO"]]
     cli = tmp_path / "clientes.csv"
     cli.write_text("\n".join([",".join(cols)] + [",".join(f) for f in filas]) + "\n", encoding="latin-1")
     clientes, desc = cargar_clientes(cli, zonas)
@@ -44,4 +52,7 @@ def test_cargar_zonas_y_clientes(tmp_path):
     assert set(clientes.cliente) == {"1", "2"}          # 3 es EJEC DE CUENTAS, 4 sin geo
     assert clientes.loc[clientes.cliente == "2", "tipo"].item() == "HORECA"
     assert clientes.loc[clientes.cliente == "1", "zona"].item() == "002110"
+    # vendedor/legajo deben venir de zonas, no de las columnas (cruzadas) del cliente
+    assert clientes.loc[clientes.cliente == "1", "vendedor"].item() == "JORGE ROMERO"
+    assert clientes.loc[clientes.cliente == "1", "legajo"].item() == "0000003035"
     assert len(desc) == 1 and desc.iloc[0]["sucursal"] == "Rosario"

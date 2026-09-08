@@ -50,6 +50,11 @@ def cargar_clientes(path_clientes, path_zonas):
     m = ok.merge(z, left_on="zona_ventas", right_on="nombre_zona", how="left", suffixes=("", "_zona"))
     m["sucursal"] = m["sucursal_zona"].where(m["sucursal_zona"].notna() & (m["sucursal_zona"] != ""),
                                              m["sucursal"])
+    if "vendedor_zona" in m.columns:
+        # zonas es la unica fuente confiable para vendedor: en base_clientes.csv las columnas
+        # "vendedor" y "legajo_vendedor" estan cruzadas (vendedor trae un legajo), asi que nunca
+        # se debe usar el valor propio del cliente.
+        m["vendedor"] = m["vendedor_zona"]
     m = m[m["tipo"].isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     clientes = m[COLUMNAS_CLIENTES].reset_index(drop=True)
     return clientes, descartados
