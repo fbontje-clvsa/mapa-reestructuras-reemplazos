@@ -1,0 +1,55 @@
+import json
+import unicodedata
+from pathlib import Path
+
+import pandas as pd
+
+TIPOS_ASIGNABLES = {"MINORISTA PLAZA", "MINORISTA CAMPA", "ESPECIAL"}
+TIPO_HORECA = "HORECA"
+LAT_MIN, LAT_MAX = -56.0, -21.0
+LON_MIN, LON_MAX = -74.0, -53.0
+COLUMNAS_CLIENTES = ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
+                     "legajo", "vendedor", "tipo", "sucursal"]
+
+def cargar_config(path) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+def normalizar_rubro(texto) -> str:
+    if texto is None or (isinstance(texto, float) and pd.isna(texto)):
+        return ""
+    s = unicodedata.normalize("NFKD", str(texto))
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return " ".join(s.lower().split())
+
+def cargar_rubros(path) -> dict:
+    df = pd.read_csv(path, sep=";", dtype=str, encoding="utf-8-sig").fillna("")
+    return {normalizar_rubro(r): str(h).strip().upper() == "SI"
+            for r, h in zip(df["rubro"], df["es_horeca"]) if normalizar_rubro(r)}
+
+def cargar_zonas(path) -> pd.DataFrame:
+    z = pd.read_csv(path, dtype=str, encoding="latin-1").fillna("")
+    z = z.rename(columns={"NOMBRE_ZONA": "nombre_zona", "ZONA": "zona", "LEGAJO_VENDEDOR": "legajo",
+                          "NOMBRE_VENDEDOR": "vendedor", "TIPO_VENDEDOR": "tipo", "SUCURSAL": "sucursal"})
+    for c in ["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal"]:
+        z[c] = z[c].str.strip()
+    return z[["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal"]]
+
+def limpiar_coordenadas(df, col_lat="latitud", col_lon="longitud"):
+    lat = pd.to_numeric(df[col_lat], errors="coerce")
+    lon = pd.to_numeric(df[col_lon], errors="coerce")
+    ok = lat.between(LAT_MIN, LAT_MAX) & lon.between(LON_MIN, LON_MAX)
+    limpio = df[ok].copy()
+    limpio["lat"] = lat[ok].astype(float)
+    limpio["lon"] = lon[ok].astype(float)
+    return limpio, df[~ok].copy()
+
+def cargar_clientes(path_clientes, path_zonas):
+    c = pd.read_csv(path_clientes, dtype=str, encoding="latin-1", low_memory=False)
+    ok, descartados = limpiar_coordenadas(c)
+    z = cargar_zonas(path_zonas)
+    m = ok.merge(z, left_on="zona_ventas", right_on="nombre_zona", how="left", suffixes=("", "_zona"))
+    m["sucursal"] = m["sucursal_zona"].where(m["sucursal_zona"].notna() & (m["sucursal_zona"] != ""),
+                                             m["sucursal"])
+    m = m[m["tipo"].isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
+    clientes = m[COLUMNAS_CLIENTES].reset_index(drop=True)
+    return clientes, descartados
