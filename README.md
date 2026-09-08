@@ -1,0 +1,126 @@
+# Mapa de zonas y asignador de vendedores
+
+Herramienta para Cafés La Virginia que hace dos cosas:
+
+1. **Mapa interactivo** (`mapa.html`) con la cartera de clientes activos, las zonas de cada vendedor (Plaza, Campaña, Especial y HORECA) y una grilla que muestra a qué vendedor le correspondería cada punto del territorio.
+2. **Asignador por línea de comandos** (`asignar.py`) que toma un archivo con negocios nuevos (lat, lon, rubro) y le asigna a cada uno el vendedor, la zona y la sucursal, con el mismo criterio que usa el mapa.
+
+No hace falta saber programar: alcanza con tener Python instalado y correr los comandos de abajo desde esta carpeta.
+
+## Requisitos
+
+- Python 3.12 (o similar) con las dependencias del proyecto instaladas.
+- `base_clientes.csv` y `zonas_vendedores.csv` en esta carpeta (base de clientes y padrón de vendedores; nunca se modifican, solo se leen).
+- Internet solo para que el mapa muestre las calles de fondo — los datos de clientes y vendedores quedan siempre en tu computadora.
+
+## Cómo regenerar el mapa
+
+```
+python generar_mapa.py
+```
+
+Lee `base_clientes.csv`, `zonas_vendedores.csv`, `config.json` y `rubros.csv`, y genera (o sobrescribe) `mapa.html`, que se abre con doble clic en cualquier navegador. Tarda entre 4 y 6 minutos, porque calcula la grilla de dominio (a qué vendedor le tocaría cada punto del mapa).
+
+Para verlo sin la grilla (lo que más tarda), en unos segundos:
+
+```
+python generar_mapa.py --sin-grilla
+```
+
+De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argentina; los 6.687 restantes se descartan (la mayoría con lat/lon en 0,0, es decir sin cargar). Quedándonos solo con los tipos de vendedor asignables (Plaza, Campaña, Especial) más los clientes HORECA, el mapa muestra 35.860 clientes, 156 vendedores y 16 sucursales.
+
+## Cómo usar el mapa
+
+- **Selector de sucursal**: arriba a la izquierda, centra el mapa en una sucursal.
+- **Capas**: Clientes, Grilla de dominio, y las zonas de Plaza, Campaña, Especial y HORECA (se prenden y apagan).
+- **Leyenda**: un color por vendedor; tocar un vendedor muestra u oculta solo su zona.
+- **Clic en cualquier punto**: abre un popup con el vendedor que le correspondería a un negocio nuevo ahí, su zona, el segundo candidato y los clientes vecinos usados.
+- **Casillero "Es bar / HORECA"**: simula que el punto es un bar/café/restorán, para ver si cae en un vendedor HORECA. El radio (en metros) también se puede editar.
+
+## Cómo asignar un archivo de negocios nuevos
+
+```
+python asignar.py archivo_de_entrada.csv
+```
+
+El archivo de entrada puede ser CSV (con `,`, `;` o tab, en UTF-8 o latin-1) o Excel (`.xlsx`), con al menos columnas de latitud, longitud y rubro. Se detectan solas si se llaman de forma habitual (`lat`/`latitud`, `lon`/`lng`/`longitud`, `rubro`/`categoria`/`tipo`); si no, se indican a mano: `python asignar.py archivo.csv --lat Latitud --lon Longitud --rubro Categoria`.
+
+El resultado se guarda como `archivo_de_entrada_asignados.csv` (separado por `;`, UTF-8 con BOM, así se abre bien en Excel). También podés elegir el nombre: `python asignar.py entrada.csv salida.csv`.
+
+### Ejemplo real
+
+`ejemplo_nuevos.csv` (incluido en el repo) tiene 5 casos de prueba:
+
+```
+nombre;direccion;lat;lon;rubro
+Bar Centro Rosario;Córdoba 1200, Rosario;-32.9442;-60.6395;bar
+Kiosco Pichincha;Ov. Lagos 300, Rosario;-32.9350;-60.6560;kiosco
+Autoservicio Palermo;Thames 1500, CABA;-34.5890;-58.4310;autoservicio
+Peluquería desconocida;Alsina 100, Bahía Blanca;-38.7180;-62.2660;peluqueria
+Bar aislado;Ruta 33 km 500;-33.6000;-62.2000;bar
+```
+
+Corriendo `python asignar.py ejemplo_nuevos.csv` se obtiene:
+
+| nombre | vendedor | tipo_vendedor | sucursal | confianza | motivo |
+|---|---|---|---|---|---|
+| Bar Centro Rosario | Sergio Raul Leonel Ramirez | HORECA | Rosario | OK | HORECA a 216 m |
+| Kiosco Pichincha | Eduardo Carranza | MINORISTA PLAZA | Rosario | OK | 12 de 15 vecinos |
+| Autoservicio Palermo | Marta Elisa Dandl | ESPECIAL | Buenos Aires | OK | 13 de 15 vecinos |
+| Peluquería desconocida | Sebastian Ariel Rodriguez | MINORISTA PLAZA | Bahía Blanca | OK | rubro desconocido; 9 de 15 vecinos |
+| Bar aislado | Eusebio Sergio Mauri | MINORISTA CAMPA | Rio Cuarto | REVISAR | sin HORECA a 1500 m; 11 de 15 vecinos |
+
+Los cinco son los resultados esperados: el bar del centro de Rosario cae en un vendedor HORECA de esa sucursal; el kiosco y la peluquería (rubro no reconocido, tratado como no-HORECA) caen en vendedores Minorista Plaza; el autoservicio de Palermo cae en un vendedor Especial de Buenos Aires; y el "bar aislado", en medio del campo, no tiene HORECA a menos de 1.500 m, así que se decide por vecindad — pero el cliente más cercano está a más de 14 km, por lo que queda `REVISAR` para confirmar a mano.
+
+`ejemplo_nuevos_asignados.csv` no se sube al repositorio (está en `.gitignore`); se genera cada vez que corrés el comando.
+
+### Qué significa cada columna que agrega la salida
+
+- **legajo / vendedor**: legajo y nombre del vendedor asignado.
+- **tipo_vendedor**: `HORECA`, `MINORISTA PLAZA`, `MINORISTA CAMPA` (Campaña) o `ESPECIAL`.
+- **zona**: zona del vendedor ganador (la más frecuente entre sus clientes vecinos).
+- **sucursal**: sucursal del vendedor asignado.
+- **dist_vecino_m**: distancia en metros al cliente de referencia más cercano.
+- **pct_ganador**: porcentaje de los votos (15 vecinos, ponderados por cercanía) que se llevó el vendedor ganador.
+- **segundo_legajo / segundo_vendedor**: el vendedor que quedó segundo en la votación.
+- **confianza**: `OK` si el vecino más cercano está a menos de 5.000 m; `REVISAR` si está más lejos; `SIN DATOS` si no había ningún cliente de referencia cerca.
+- **motivo**: cómo se llegó al resultado (p. ej. "HORECA a 216 m", "12 de 15 vecinos", o "rubro desconocido" si el rubro no está en `rubros.csv`).
+
+Si el archivo de entrada ya tenía una columna con alguno de estos nombres, se conserva con el sufijo `_entrada` (por ejemplo `zona_entrada`) para no perder información.
+
+### Cómo se decide el vendedor, en criollo
+
+Si el rubro es HORECA (bar, café, restorán, etc.) y hay clientes actuales de algún vendedor HORECA a menos de `radio_horeca_m` (1.500 m), el negocio se le asigna a ese vendedor. Si no hay HORECA cerca (o el rubro no lo es), se buscan los 15 clientes actuales más cercanos de vendedores Plaza/Campaña/Especial, que "votan" por su vendedor con un peso de `1 / (distancia_m + 50)` — así los más cercanos pesan más. Gana el vendedor más votado; la zona es la más frecuente entre esos vecinos. Un rubro que no figura en `rubros.csv` se trata como no-HORECA y el motivo dice "rubro desconocido".
+
+## Cómo ajustar `rubros.csv`
+
+Define qué rubros son HORECA y cuáles no. Se edita con Excel: CSV separado por `;`, columnas `rubro` y `es_horeca` (`SI`/`NO`). No importan mayúsculas, acentos ni espacios de más ("Café", "cafe" y "CAFÉ " son lo mismo). Para agregar un rubro, alcanza con agregar una fila; el cambio se aplica en la próxima corrida de `asignar.py` o `generar_mapa.py`.
+
+## Cómo ajustar `config.json`
+
+| Clave | Qué controla | Valor actual |
+|---|---|---|
+| `radio_horeca_m` | Radio para buscar un vendedor HORECA cerca | 1.500 |
+| `k_vecinos` | Cuántos clientes vecinos se usan para votar | 15 |
+| `umbral_revisar_m` | Distancia a partir de la cual la confianza pasa a `REVISAR` | 5.000 |
+| `suavizado_m` | Metros que se suman a la distancia al ponderar los votos | 50 |
+| `eps_agrupamiento_m` | Distancia máxima para agrupar clientes en un polígono de zona | 3.000 |
+| `hex_m` | Tamaño de cada celda de la grilla de dominio del mapa | 700 |
+
+Después de cambiar cualquiera de estos valores hay que volver a correr `generar_mapa.py` para que el mapa lo refleje; `asignar.py` usa el valor nuevo automáticamente en cada corrida.
+
+## Cómo correr los tests
+
+```
+python -m pytest -q
+```
+
+Corre 34 tests: limpieza de datos, regla de asignación, CSV de salida, polígonos de zona, grilla del mapa, y paridad entre la lógica en Python y en JavaScript del popup. El test de paridad JS necesita tener Node instalado; sin Node ese test se salta o falla, sin afectar al resto.
+
+## Limitaciones
+
+- No geocodifica direcciones: hace falta lat/lon de cada negocio nuevo, no alcanza con el texto de la dirección.
+- Las zonas del mapa son polígonos aproximados según dónde están los clientes actuales de cada vendedor, no son límites "oficiales".
+- La grilla de dominio solo se calcula donde ya hay clientes.
+- La regla HORECA es puramente geográfica (radio en metros), sin otro criterio comercial.
+- Entre Plaza, Campaña y Especial la asignación es solo por cercanía a los clientes actuales; no considera tipo de negocio ni volumen de compra.
