@@ -15,7 +15,7 @@
 - Los CSV de entrada están en `UTF-8`; nunca se modifican.
 - Coordenadas válidas: lat en `[-56, -21]`, lon en `[-74, -53]`.
 - Tipos asignables: `MINORISTA PLAZA`, `MINORISTA CAMPA`, `ESPECIAL`. `HORECA` solo en la regla de bares. `DIRECTO`, `EJEC DE CUENTAS` y vacío se excluyen.
-- Config por defecto: `radio_horeca_m=1500`, `k_vecinos=15`, `umbral_revisar_m=5000`, `suavizado_m=50`, `eps_agrupamiento_m=3000`, `hex_m=500`.
+- Config por defecto: `radio_horeca_m=1500`, `k_vecinos=15`, `umbral_revisar_m=5000`, `suavizado_m=50`, `eps_agrupamiento_m=3000`, `hex_m=700`.
 - Peso de un vecino: `1 / (dist_m + suavizado_m)`.
 - Salida CSV: separador `;`, codificación `utf-8-sig` (abre bien en Excel en español).
 - Los CSV de salida y `mapa.html` se generan en la raíz de `GDT/`.

@@ -22,7 +22,7 @@ prioridad HORECA para bares.
   `SUCURSAL`. Join: `base_clientes.zona_ventas == zonas.NOMBRE_ZONA` (100%).
 - `config.json`: `radio_horeca_m` (1500), `k_vecinos` (15),
   `umbral_revisar_m` (5000), `suavizado_m` (50), `eps_agrupamiento_m` (3000),
-  `hex_m` (500).
+  `hex_m` (700).
 - `rubros.csv`: `rubro;es_horeca` (SI/NO). Precargado con categorías típicas
   de Google Maps; el usuario lo completa. Rubro no listado = NO, marcado
   "rubro desconocido".

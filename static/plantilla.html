@@ -93,7 +93,7 @@ const DATOS = __DATOS__;
     return pts;
   }
 
-  function dibujar(suc) {
+  function dibujar(suc, encuadrar = true) {
     sucursalActual = suc;
     for (const k in capas) capas[k].clearLayers();
     const cli = DATOS.clientes[suc] || [];
@@ -120,7 +120,7 @@ const DATOS = __DATOS__;
       L.polygon(hexagono(g[0], g[1], cfg.hex_m), { renderer: lienzo, stroke: false, fillColor: v.color,
         fillOpacity: 0.25 + 0.35 * g[3], interactive: false }).addTo(capas.grilla);
     }
-    if (bounds.isValid()) mapa.fitBounds(bounds.pad(0.05));
+    if (encuadrar && bounds.isValid()) mapa.fitBounds(bounds.pad(0.05));
     leyenda(suc);
     document.getElementById("pie").textContent =
       `${cli.length} clientes · generado ${DATOS.generado} · k=${cfg.k_vecinos}, HORECA ${cfg.radio_horeca_m} m`;
@@ -138,7 +138,7 @@ const DATOS = __DATOS__;
       d.className = "v";
       d.style.opacity = ocultos.has(l) ? 0.35 : 1;
       d.innerHTML = `<span class="sw" style="background:${v.color}"></span>${v.nombre}<small>${v.tipo.replace("MINORISTA ", "")} · ${cuenta[l]}</small>`;
-      d.onclick = () => { ocultos.has(l) ? ocultos.delete(l) : ocultos.add(l); dibujar(suc); };
+      d.onclick = () => { ocultos.has(l) ? ocultos.delete(l) : ocultos.add(l); dibujar(suc, false); };
       cont.appendChild(d);
     }
   }
@@ -154,7 +154,9 @@ const DATOS = __DATOS__;
   sel.addEventListener("change", () => dibujar(sel.value));
   document.getElementById("radio").value = cfg.radio_horeca_m;
   document.getElementById("radio").addEventListener("change", (e) => {
-    cfg.radio_horeca_m = Number(e.target.value) || cfg.radio_horeca_m;
+    const v = Number(e.target.value);
+    cfg.radio_horeca_m = v > 0 ? v : cfg.radio_horeca_m;   // nunca 0 ni negativo
+    e.target.value = cfg.radio_horeca_m;
     asignador = GDT.crearAsignador(todos, cfg);
   });
 

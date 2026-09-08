@@ -43,5 +43,6 @@ def armar_datos(clientes, poligonos, grilla, config):
 def renderizar(datos, plantilla_path, asignador_js_path):
     plantilla = Path(plantilla_path).read_text(encoding="utf-8")
     js = Path(asignador_js_path).read_text(encoding="utf-8")
-    return plantilla.replace("__ASIGNADOR_JS__", js).replace(
-        "__DATOS__", json.dumps(datos, ensure_ascii=False, separators=(",", ":")))
+    # "<\/" es JSON valido y evita que un nombre con "</script>" corte el bloque de datos.
+    embebido = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return plantilla.replace("__ASIGNADOR_JS__", js).replace("__DATOS__", embebido)
