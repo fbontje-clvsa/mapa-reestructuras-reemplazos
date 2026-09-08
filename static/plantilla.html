@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GDT · Zonas de vendedores</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root { --panel: #ffffff; --texto: #1f2937; --borde: #e5e7eb; --acento: #2563eb; }
+  html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, Segoe UI, Roboto, sans-serif; color: var(--texto); }
+  #mapa { position: absolute; inset: 0; }
+  #panel { position: absolute; top: 10px; left: 10px; z-index: 1000; width: 300px; max-height: calc(100% - 20px);
+           overflow: auto; background: var(--panel); border: 1px solid var(--borde); border-radius: 8px;
+           box-shadow: 0 2px 8px rgba(0,0,0,.15); padding: 10px 12px; }
+  #panel h1 { font-size: 15px; margin: 0 0 8px; }
+  #panel label { display: block; margin: 6px 0 2px; font-weight: 600; }
+  #panel select, #panel input[type=number] { width: 100%; box-sizing: border-box; padding: 4px 6px; }
+  .fila { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+  .fila input[type=checkbox] { margin: 0; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -2px; }
+  #leyenda { margin-top: 8px; border-top: 1px solid var(--borde); padding-top: 6px; }
+  #leyenda .v { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
+  #leyenda .v small { color: #6b7280; margin-left: auto; }
+  .capas { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 6px 0; }
+  .popup { min-width: 260px; }
+  .popup h3 { margin: 0 0 4px; font-size: 14px; }
+  .popup table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .popup td { padding: 1px 4px; border-bottom: 1px solid #f1f5f9; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 11px; font-weight: 600; color: #fff; }
+  .tag.OK { background: #16a34a; } .tag.REVISAR { background: #d97706; } .tag.SIN { background: #6b7280; }
+  #pie { position: absolute; bottom: 4px; left: 10px; z-index: 1000; font-size: 11px; color: #4b5563;
+         background: rgba(255,255,255,.8); padding: 2px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="mapa"></div>
+<div id="panel">
+  <h1>Zonas de vendedores</h1>
+  <label for="sucursal">Sucursal</label>
+  <select id="sucursal"></select>
+  <label>Capas</label>
+  <div class="capas">
+    <label class="fila"><input type="checkbox" id="c-clientes" checked> Clientes</label>
+    <label class="fila"><input type="checkbox" id="c-grilla"> Grilla dominio</label>
+    <label class="fila"><input type="checkbox" id="c-MINORISTA PLAZA" checked> Zonas Plaza</label>
+    <label class="fila"><input type="checkbox" id="c-MINORISTA CAMPA" checked> Zonas Campaña</label>
+    <label class="fila"><input type="checkbox" id="c-ESPECIAL" checked> Zonas Especial</label>
+    <label class="fila"><input type="checkbox" id="c-HORECA"> Zonas HORECA</label>
+  </div>
+  <label>Simular cliente nuevo (clic en el mapa)</label>
+  <div class="fila"><input type="checkbox" id="es-horeca"> <span>Es bar / HORECA</span></div>
+  <div class="fila"><span>Radio HORECA (m)</span><input type="number" id="radio" step="100" min="100" style="width:90px"></div>
+  <div id="leyenda"></div>
+</div>
+<div id="pie"></div>
+
+<script>__ASIGNADOR_JS__</script>
+<script>
+const DATOS = __DATOS__;
+</script>
+<script>
+(function () {
+  const cfg = Object.assign({}, DATOS.config);
+  const V = DATOS.vendedores;
+  const todos = [];
+  for (const suc in DATOS.clientes) for (const c of DATOS.clientes[suc]) {
+    const v = V[c[2]];
+    todos.push({ lat: c[0], lon: c[1], legajo: c[2], vendedor: v.nombre, tipo: v.tipo, zona: c[3], sucursal: suc });
+  }
+  let asignador = GDT.crearAsignador(todos, cfg);
+
+  const mapa = L.map("mapa", { preferCanvas: true }).setView([-34.0, -61.0], 5);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(mapa);
+  const lienzo = L.canvas({ padding: 0.5 });
+
+  const capas = { clientes: L.layerGroup(), grilla: L.layerGroup(), "MINORISTA PLAZA": L.layerGroup(),
+                  "MINORISTA CAMPA": L.layerGroup(), "ESPECIAL": L.layerGroup(), "HORECA": L.layerGroup() };
+  const ocultos = new Set();   // legajos apagados desde la leyenda
+  let sucursalActual = null;
+
+  const sel = document.getElementById("sucursal");
+  for (const s of DATOS.sucursales) sel.add(new Option(s, s));
+
+  function hexagono(lat, lon, m) {
+    const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540, r = m / Math.sqrt(3);
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 6 + i * Math.PI / 3;
+      pts.push([lat + r * Math.sin(a) / ky, lon + r * Math.cos(a) / kx]);
+    }
+    return pts;
+  }
+
+  function dibujar(suc) {
+    sucursalActual = suc;
+    for (const k in capas) capas[k].clearLayers();
+    const cli = DATOS.clientes[suc] || [];
+    const bounds = L.latLngBounds([]);
+    for (const c of cli) {
+      if (ocultos.has(c[2])) continue;
+      const v = V[c[2]];
+      bounds.extend([c[0], c[1]]);
+      L.circleMarker([c[0], c[1]], { renderer: lienzo, radius: 3, color: v.color, fillColor: v.color,
+        fillOpacity: 0.85, weight: 0.5 })
+        .bindTooltip(`${c[5]}<br>${c[4]}<br>${v.nombre} (${v.tipo}) · ${c[3]}`)
+        .addTo(capas.clientes);
+    }
+    for (const p of (DATOS.poligonos[suc] || [])) {
+      if (ocultos.has(p.legajo)) continue;
+      const v = V[p.legajo];
+      L.geoJSON(p.geometry, { style: { color: v.color, weight: 1.5, fillColor: v.color, fillOpacity: 0.18 } })
+        .bindTooltip(`${v.nombre}<br>${v.tipo} · ${p.n} clientes`, { sticky: true })
+        .addTo(capas[v.tipo]);
+    }
+    for (const g of (DATOS.grilla[suc] || [])) {
+      if (ocultos.has(g[2])) continue;
+      const v = V[g[2]];
+      L.polygon(hexagono(g[0], g[1], cfg.hex_m), { renderer: lienzo, stroke: false, fillColor: v.color,
+        fillOpacity: 0.25 + 0.35 * g[3], interactive: false }).addTo(capas.grilla);
+    }
+    if (bounds.isValid()) mapa.fitBounds(bounds.pad(0.05));
+    leyenda(suc);
+    document.getElementById("pie").textContent =
+      `${cli.length} clientes · generado ${DATOS.generado} · k=${cfg.k_vecinos}, HORECA ${cfg.radio_horeca_m} m`;
+  }
+
+  function leyenda(suc) {
+    const cont = document.getElementById("leyenda");
+    const cuenta = {};
+    for (const c of DATOS.clientes[suc] || []) cuenta[c[2]] = (cuenta[c[2]] || 0) + 1;
+    const legajos = Object.keys(cuenta).sort((a, b) => V[a].tipo.localeCompare(V[b].tipo) || V[a].nombre.localeCompare(V[b].nombre));
+    cont.innerHTML = "<b>Vendedores</b> <small>(clic para ocultar/mostrar)</small>";
+    for (const l of legajos) {
+      const v = V[l];
+      const d = document.createElement("div");
+      d.className = "v";
+      d.style.opacity = ocultos.has(l) ? 0.35 : 1;
+      d.innerHTML = `<span class="sw" style="background:${v.color}"></span>${v.nombre}<small>${v.tipo.replace("MINORISTA ", "")} · ${cuenta[l]}</small>`;
+      d.onclick = () => { ocultos.has(l) ? ocultos.delete(l) : ocultos.add(l); dibujar(suc); };
+      cont.appendChild(d);
+    }
+  }
+
+  function sincronizarCapas() {
+    for (const k in capas) {
+      const on = document.getElementById("c-" + k).checked;
+      if (on && !mapa.hasLayer(capas[k])) capas[k].addTo(mapa);
+      if (!on && mapa.hasLayer(capas[k])) mapa.removeLayer(capas[k]);
+    }
+  }
+  for (const k in capas) document.getElementById("c-" + k).addEventListener("change", sincronizarCapas);
+  sel.addEventListener("change", () => dibujar(sel.value));
+  document.getElementById("radio").value = cfg.radio_horeca_m;
+  document.getElementById("radio").addEventListener("change", (e) => {
+    cfg.radio_horeca_m = Number(e.target.value) || cfg.radio_horeca_m;
+    asignador = GDT.crearAsignador(todos, cfg);
+  });
+
+  let marcador = null;
+  mapa.on("click", (e) => {
+    const esHoreca = document.getElementById("es-horeca").checked;
+    const r = asignador.asignar(e.latlng.lat, e.latlng.lng, esHoreca);
+    if (marcador) marcador.remove();
+    const tag = r.confianza === "SIN DATOS" ? "SIN" : r.confianza;
+    const vecinos = r.vecinos.slice(0, 15).map(v =>
+      `<tr><td><span class="sw" style="background:${(V[v.legajo]||{}).color||'#999'}"></span>${v.vendedor}</td><td>${v.zona}</td><td style="text-align:right">${Math.round(v.dist_m)} m</td></tr>`).join("");
+    const html = `<div class="popup">
+      <h3>${r.vendedor || "Sin asignar"} <span class="tag ${tag}">${r.confianza}</span></h3>
+      <div>Legajo <b>${r.legajo}</b> · ${r.tipo_vendedor} · Zona <b>${r.zona}</b> · ${r.sucursal}</div>
+      <div>${r.motivo} · ${r.pct_ganador != null ? Math.round(r.pct_ganador * 100) + "% del puntaje" : ""}</div>
+      ${r.segundo_legajo ? `<div>2º: ${r.segundo_vendedor} (${r.segundo_legajo})</div>` : ""}
+      <div style="margin-top:4px;color:#6b7280">${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}${esHoreca ? " · simulado como HORECA" : ""}</div>
+      <details><summary>Vecinos que votaron</summary><table>${vecinos}</table></details></div>`;
+    marcador = L.marker(e.latlng).addTo(mapa).bindPopup(html, { maxWidth: 360 }).openPopup();
+  });
+
+  sincronizarCapas();
+  sel.value = DATOS.sucursales.includes("Rosario") ? "Rosario" : DATOS.sucursales[0];
+  dibujar(sel.value);
+})();
+</script>
+</body>
+</html>

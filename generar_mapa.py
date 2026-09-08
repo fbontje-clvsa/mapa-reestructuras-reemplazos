@@ -1,0 +1,43 @@
+"""Genera mapa.html con zonas por vendedor, grilla de dominio y asignador interactivo."""
+import argparse
+import sys
+import time
+from pathlib import Path
+
+from gdt.asignador import Asignador
+from gdt.datos import cargar_clientes, cargar_config, cargar_rubros
+from gdt.mapa import armar_datos, renderizar
+from gdt.zonas import grilla_dominio, poligonos_por_vendedor
+
+RAIZ = Path(__file__).resolve().parent
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--salida", default="mapa.html")
+    ap.add_argument("--sin-grilla", action="store_true", help="omite la grilla de dominio (más rápido)")
+    ap.add_argument("--clientes", default="base_clientes.csv")
+    ap.add_argument("--zonas", default="zonas_vendedores.csv")
+    ap.add_argument("--config", default="config.json")
+    ap.add_argument("--rubros", default="rubros.csv")
+    a = ap.parse_args(argv)
+
+    t0 = time.time()
+    cfg = cargar_config(a.config)
+    clientes, descartados = cargar_clientes(a.clientes, a.zonas)
+    print(f"{len(clientes)} clientes geolocalizados; {len(descartados)} descartados sin coordenadas válidas")
+    print(descartados.groupby("sucursal").size().sort_values(ascending=False).to_string())
+    asg = Asignador(clientes, cfg, cargar_rubros(a.rubros))
+    polis = poligonos_por_vendedor(clientes, cfg["eps_agrupamiento_m"])
+    print(f"{len(polis)} polígonos ({time.time()-t0:.0f} s)")
+    grilla = [] if a.sin_grilla else grilla_dominio(clientes, asg, cfg["hex_m"])
+    print(f"{len(grilla)} celdas de grilla ({time.time()-t0:.0f} s)")
+    html = renderizar(armar_datos(clientes, polis, grilla, cfg), RAIZ / "static" / "plantilla.html",
+                      RAIZ / "static" / "asignador.js")
+    Path(a.salida).write_text(html, encoding="utf-8")
+    print(f"-> {a.salida} ({Path(a.salida).stat().st_size/1e6:.1f} MB, {time.time()-t0:.0f} s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

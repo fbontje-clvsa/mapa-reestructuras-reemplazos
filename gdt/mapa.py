@@ -1,0 +1,47 @@
+"""Arma la estructura de datos del mapa y la inyecta en la plantilla HTML."""
+import colorsys
+import json
+from datetime import date
+from pathlib import Path
+
+from gdt.datos import TIPOS_ASIGNABLES, TIPO_HORECA
+
+
+def color_para(indice):
+    h = (indice * 137.508) % 360 / 360
+    s = 0.65 if indice % 2 == 0 else 0.8
+    l = 0.45 if indice % 3 else 0.55
+    r, g, b = colorsys.hls_to_rgb(h, l, s)
+    return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def armar_datos(clientes, poligonos, grilla, config):
+    # Solo vendedores que van al mapa: los asignables mas HORECA. DIRECTO/EJEC nunca participan.
+    clientes = clientes[clientes.tipo.isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
+    sucursales = sorted(clientes.sucursal.unique())
+    vend = (clientes.groupby("legajo").agg(nombre=("vendedor", "first"), tipo=("tipo", "first"),
+                                           sucursal=("sucursal", "first")).sort_index())
+    vendedores = {leg: dict(nombre=r.nombre, tipo=r.tipo, sucursal=r.sucursal, color=color_para(i))
+                  for i, (leg, r) in enumerate(vend.iterrows())}
+    por_suc = {}
+    for suc, g in clientes.groupby("sucursal"):
+        # fillna en todo texto: un NaN se serializaria como el literal NaN, que no es JSON valido.
+        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n] for a, b, l, z, t, n in
+                        zip(g.lat, g.lon, g.legajo.fillna(""), g.zona.fillna(""),
+                            g.tipo_cliente.fillna(""), g.nombre.fillna(""))]
+    polis = {}
+    for p in poligonos:
+        polis.setdefault(p["sucursal"], []).append(dict(legajo=p["legajo"], n=p["n"], geometry=p["geometry"]))
+    gr = {}
+    for c in grilla:
+        suc = vendedores[c["legajo"]]["sucursal"]
+        gr.setdefault(suc, []).append([c["lat"], c["lon"], c["legajo"], c["pct"]])
+    return dict(config=config, sucursales=sucursales, vendedores=vendedores, clientes=por_suc,
+                poligonos=polis, grilla=gr, generado=date.today().isoformat())
+
+
+def renderizar(datos, plantilla_path, asignador_js_path):
+    plantilla = Path(plantilla_path).read_text(encoding="utf-8")
+    js = Path(asignador_js_path).read_text(encoding="utf-8")
+    return plantilla.replace("__ASIGNADOR_JS__", js).replace(
+        "__DATOS__", json.dumps(datos, ensure_ascii=False, separators=(",", ":")))
