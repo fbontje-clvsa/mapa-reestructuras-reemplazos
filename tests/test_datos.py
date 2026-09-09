@@ -39,23 +39,26 @@ def test_cargar_zonas_y_clientes(tmp_path):
     # (como en base_clientes.csv real) para probar que cargar_clientes las ignora y usa
     # siempre la tabla de zonas como fuente de verdad.
     cols = ["cliente", "nombre", "tipo_cliente", "latitud", "longitud", "zona_ventas", "sucursal",
-            "estado", "vendedor", "legajo_vendedor"]
+            "estado", "vendedor", "legajo_vendedor", "ciudad"]
     filas = [["1", "A", "TRADICIONAL", "-32.95", "-60.65", "ZONA 021-10", "Rosario", "ACTIVO",
-              "0000003035", "JORGE ROMERO"],
+              "0000003035", "JORGE ROMERO", " rosario "],
              ["2", "B", "BAR PUBLICO", "-32.96", "-60.66", "ZONA 021-42", "Rosario", "ACTIVO",
-              "0020000428", "JONATAN CASALES"],
+              "0020000428", "JONATAN CASALES", "Rosario"],
              ["3", "C", "SUPERMERCADO", "-34.60", "-58.40", "ZONA 011-03", "Casa Central", "ACTIVO",
-              "0000001894", "FERNANDO RIVERA"],
+              "0000001894", "FERNANDO RIVERA", "CABA"],
              ["4", "D", "TRADICIONAL", "0.000000000", "0.000000000", "ZONA 021-10", "Rosario", "ACTIVO",
-              "0000003035", "JORGE ROMERO"],
+              "0000003035", "JORGE ROMERO", "Rosario"],
              ["5", "ALMACÉN LA ÑATA", "TRADICIONAL", "-31.42", "-64.18", "ZONA 031-15", "Córdoba",
-              "ACTIVO", "0000004050", "JOSÉ PÉREZ"]]
+              "ACTIVO", "0000004050", "JOSÉ PÉREZ", ""]]
     cli = tmp_path / "clientes.csv"
     cli.write_text("\n".join([",".join(cols)] + [",".join(f) for f in filas]) + "\n", encoding="utf-8")
     clientes, desc = cargar_clientes(cli, zonas)
     assert list(clientes.columns) == ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                                      "legajo", "vendedor", "tipo", "sucursal"]
-    assert set(clientes.cliente) == {"1", "2", "5"}     # 3 es EJEC DE CUENTAS, 4 sin geo
+                                      "legajo", "vendedor", "tipo", "sucursal", "ciudad"]
+    assert set(clientes.cliente) == {"1", "2", "5"}
+    # ciudad normalizada: mayúsculas, sin espacios; vacío se conserva como ""
+    assert clientes.loc[clientes.cliente == "1", "ciudad"].item() == "ROSARIO"
+    assert clientes.loc[clientes.cliente == "5", "ciudad"].item() == ""     # 3 es EJEC DE CUENTAS, 4 sin geo
     assert clientes.loc[clientes.cliente == "2", "tipo"].item() == "HORECA"
     assert clientes.loc[clientes.cliente == "1", "zona"].item() == "002110"
     # vendedor/legajo deben venir de zonas, no de las columnas (cruzadas) del cliente

@@ -16,6 +16,7 @@ def test_kiosco_cerca_de_plaza_va_a_plaza(asg):
     assert r["segundo_legajo"] == "0002"
     assert 0.5 < r["pct_ganador"] <= 1.0
     assert r["motivo"].endswith("de 15 clientes cercanos son de este vendedor")
+    assert r["ciudad"] == "ROSARIO"
 
 
 def test_directo_no_vota(asg):
@@ -23,19 +24,25 @@ def test_directo_no_vota(asg):
     assert all(v["legajo"] != "0099" for v in r["vecinos"])
 
 
-def test_bar_cerca_de_horeca_va_a_horeca(asg):
+def test_bar_en_ciudad_con_horeca_va_a_horeca(asg):
     r = asg.asignar(-32.9520, -60.6500, "bar")
     assert r["legajo"] == "0009" and r["tipo_vendedor"] == "HORECA"
-    assert r["motivo"].startswith("HORECA a ")
+    assert r["motivo"].startswith("HORECA atiende ROSARIO (5 clientes)")
+    assert r["ciudad"] == "ROSARIO"
 
 
-def test_bar_lejos_de_horeca_va_a_minorista(asg):
-    # cerca de CAMPA, a ~1.2 km del HORECA más cercano; radio 1500 → sigue siendo HORECA
-    assert asg.asignar(-32.9520, -60.6380, "bar")["legajo"] == "0009"
-    # con radio 500 no alcanza → minorista CAMPA
-    asg.cfg["radio_horeca_m"] = 500
+def test_bar_lejos_pero_en_ciudad_con_horeca_va_a_horeca(asg):
+    # 3 km al sur de todo, pero los clientes más cercanos son de ROSARIO, donde hay HORECA:
+    # la ciudad manda, no la distancia.
+    r = asg.asignar(-32.98, -60.65, "bar")
+    assert r["legajo"] == "0009" and r["ciudad"] == "ROSARIO"
+
+
+def test_bar_en_ciudad_sin_horeca_va_a_minorista(asg):
+    # cerca de CAMPA (FUNES, sin HORECA) aunque el HORECA de ROSARIO esté a solo 1.1 km
     r = asg.asignar(-32.9520, -60.6380, "bar")
-    assert r["legajo"] == "0002"
+    assert r["legajo"] == "0002" and r["tipo_vendedor"] == "MINORISTA CAMPA"
+    assert r["ciudad"] == "FUNES" and "sin HORECA en FUNES" in r["motivo"]
 
 
 def test_es_horeca_explicito_pisa_rubro(asg):
@@ -55,7 +62,7 @@ def test_punto_aislado_revisar(asg):
 
 def test_sin_datos(config, rubros):
     vacio = pd.DataFrame(columns=["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                                   "legajo", "vendedor", "tipo", "sucursal"])
+                                   "legajo", "vendedor", "tipo", "sucursal", "ciudad"])
     r = Asignador(vacio, config, rubros).asignar(-32.95, -60.65, "kiosco")
     assert r["confianza"] == "SIN DATOS" and r["legajo"] == ""
 

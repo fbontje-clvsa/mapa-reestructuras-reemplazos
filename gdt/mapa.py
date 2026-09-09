@@ -36,9 +36,10 @@ def armar_datos(clientes, poligonos, grilla, config):
     por_suc = {}
     for suc, g in clientes.groupby("sucursal"):
         # fillna en todo texto: un NaN se serializaria como el literal NaN, que no es JSON valido.
-        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n] for a, b, l, z, t, n in
+        ciudad = g.ciudad.fillna("") if "ciudad" in g.columns else [""] * len(g)
+        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci] for a, b, l, z, t, n, ci in
                         zip(g.lat, g.lon, g.legajo.fillna(""), g.zona.fillna(""),
-                            g.tipo_cliente.fillna(""), g.nombre.fillna(""))]
+                            g.tipo_cliente.fillna(""), g.nombre.fillna(""), ciudad)]
     polis = {}
     for p in poligonos:
         polis.setdefault(p["sucursal"], []).append(dict(legajo=p["legajo"], n=p["n"], geometry=p["geometry"]))

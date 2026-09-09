@@ -20,7 +20,7 @@ prioridad HORECA para bares.
 - `zonas_vendedores.csv` (UTF-8, 444 zonas, 208 vendedores). Columnas:
   `ZONA`, `NOMBRE_ZONA`, `LEGAJO_VENDEDOR`, `NOMBRE_VENDEDOR`, `TIPO_VENDEDOR`,
   `SUCURSAL`. Join: `base_clientes.zona_ventas == zonas.NOMBRE_ZONA` (100%).
-- `config.json`: `radio_horeca_m` (1500), `k_vecinos` (15),
+- `config.json`: `k_vecinos` (15),
   `umbral_revisar_m` (5000), `suavizado_m` (50), `eps_agrupamiento_m` (3000),
   `hex_m` (700).
 - `rubros.csv`: `rubro;es_horeca` (SI/NO). Precargado con categorías típicas
@@ -43,10 +43,13 @@ prioridad HORECA para bares.
 Para un punto P con (lat, lon, rubro):
 
 1. `es_horeca = rubros[rubro]`. Si no está, `False` + motivo "rubro desconocido".
-2. Si `es_horeca`: tomar clientes actuales de vendedores HORECA con
-   distancia <= `radio_horeca_m`. Si hay al menos uno, gana el vendedor HORECA
-   con mayor suma de pesos `1/(d + suavizado_m)`. Motivo: "HORECA a {d_min} m".
-   Fin. Si no hay, sigue al paso 3.
+2. Ciudad del punto = la más frecuente entre los `k_vecinos` clientes actuales más
+   cercanos (asignables + HORECA; desempate: la del más cercano). Si `es_horeca` y
+   algún vendedor HORECA tiene clientes en esa ciudad (campo `ciudad` de la base,
+   normalizado en mayúsculas), gana el HORECA con mayor suma de pesos
+   `1/(d + suavizado_m)` entre sus clientes de esa ciudad. Motivo: "HORECA atiende
+   {ciudad} ({n} clientes)". Fin. Si no hay HORECA en la ciudad, nota "sin HORECA en
+   {ciudad}" y sigue al paso 3. (Cambio del 2026-09-08: antes era un radio de 1.500 m.)
 3. Tomar los `k_vecinos` clientes actuales más cercanos entre vendedores
    asignables. Puntaje por vendedor = suma de `1/(d + suavizado_m)`. Gana el
    mayor. ZONA asignada = zona más frecuente entre los vecinos del ganador
@@ -87,7 +90,7 @@ generar_mapa.py    CLI: python generar_mapa.py
   de dominio (hexágonos por ganador, calculada en Python).
 - Leyenda de vendedores de la sucursal con checkbox individual.
 - Clic en el mapa: popup con vendedor asignado, zona, pct, segundo candidato y
-  lista de vecinos que votaron. Tilde "es HORECA" y campo radio (m) editables.
+  lista de clientes cercanos que definen la asignación y ciudad inferida. Tilde "es HORECA".
 - Colores: paleta categórica estable; polígonos con el mismo color que los puntos.
 
 ## Pruebas (pytest)

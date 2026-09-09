@@ -41,7 +41,7 @@ De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argenti
 - **Capas**: Clientes, Grilla de dominio, y las zonas de Plaza, Campaña, Especial y HORECA (se prenden y apagan).
 - **Leyenda**: un color por vendedor; tocar un vendedor muestra u oculta solo su zona.
 - **Clic en cualquier punto**: abre un popup con el vendedor que le correspondería a un negocio nuevo ahí, su zona, el segundo candidato y la lista de clientes actuales cercanos que definieron el resultado.
-- **Casillero "Es bar / HORECA"**: simula que el punto es un bar/café/restorán, para ver si cae en un vendedor HORECA. El radio (en metros) también se puede editar.
+- **Casillero "Es bar / HORECA"**: simula que el punto es un bar/café/restorán, para ver si cae en un vendedor HORECA. El popup muestra también la ciudad inferida del punto.
 
 ## Cómo asignar un archivo de negocios nuevos
 
@@ -68,15 +68,15 @@ Bar aislado;Ruta 33 km 500;-33.6000;-62.2000;bar
 
 Corriendo `python asignar.py ejemplo_nuevos.csv` se obtiene:
 
-| nombre | vendedor | tipo_vendedor | sucursal | confianza | motivo |
+| nombre | vendedor | tipo_vendedor | ciudad | confianza | motivo |
 |---|---|---|---|---|---|
-| Bar Centro Rosario | Sergio Raul Leonel Ramirez | HORECA | Rosario | OK | HORECA a 216 m |
-| Kiosco Pichincha | Eduardo Carranza | MINORISTA PLAZA | Rosario | OK | 12 de 15 clientes cercanos son de este vendedor |
-| Autoservicio Palermo | Marta Elisa Dandl | ESPECIAL | Buenos Aires | OK | 13 de 15 clientes cercanos son de este vendedor |
-| Peluquería desconocida | Sebastian Ariel Rodriguez | MINORISTA PLAZA | Bahía Blanca | OK | rubro desconocido; 9 de 15 clientes cercanos son de este vendedor |
-| Bar aislado | Eusebio Sergio Mauri | MINORISTA CAMPA | Rio Cuarto | REVISAR | sin HORECA a 1500 m; 11 de 15 clientes cercanos son de este vendedor |
+| Bar Centro Rosario | Sergio Raul Leonel Ramirez | HORECA | ROSARIO | OK | HORECA atiende ROSARIO (110 clientes) |
+| Kiosco Pichincha | Eduardo Carranza | MINORISTA PLAZA | ROSARIO | OK | 12 de 15 clientes cercanos son de este vendedor |
+| Autoservicio Palermo | Marta Elisa Dandl | ESPECIAL | CIUDAD DE BUENOS AIRES | OK | 13 de 15 clientes cercanos son de este vendedor |
+| Peluquería desconocida | Sebastian Ariel Rodriguez | MINORISTA PLAZA | BAHÍA BLANCA | OK | rubro desconocido; 9 de 15 clientes cercanos son de este vendedor |
+| Bar aislado | Eusebio Sergio Mauri | MINORISTA CAMPA | ARIAS | REVISAR | sin HORECA en ARIAS; 11 de 15 clientes cercanos son de este vendedor |
 
-Los cinco son los resultados esperados: el bar del centro de Rosario cae en un vendedor HORECA de esa sucursal; el kiosco y la peluquería (rubro no reconocido, tratado como no-HORECA) caen en vendedores Minorista Plaza; el autoservicio de Palermo cae en un vendedor Especial de Buenos Aires; y el "bar aislado", en medio del campo, no tiene HORECA a menos de 1.500 m, así que se decide por vecindad — pero el cliente más cercano está a más de 14 km, por lo que queda `REVISAR` para confirmar a mano.
+Los cinco son los resultados esperados: el bar del centro de Rosario va al vendedor HORECA que atiende la ciudad de Rosario; el kiosco y la peluquería (rubro no reconocido, tratado como no-HORECA) caen en vendedores Minorista Plaza; el autoservicio de Palermo cae en un vendedor Especial de Buenos Aires; y el "bar aislado", en medio del campo, cae en una localidad (Arias) donde no hay vendedor HORECA, así que se decide por vecindad — pero el cliente más cercano está a más de 14 km, por lo que queda `REVISAR` para confirmar a mano.
 
 `ejemplo_nuevos_asignados.csv` no se sube al repositorio (está en `.gitignore`); se genera cada vez que corrés el comando.
 
@@ -86,17 +86,18 @@ Los cinco son los resultados esperados: el bar del centro de Rosario cae en un v
 - **tipo_vendedor**: `HORECA`, `MINORISTA PLAZA`, `MINORISTA CAMPA` (Campaña) o `ESPECIAL`.
 - **zona**: zona del vendedor ganador (la más frecuente entre los clientes cercanos que ya atiende ese vendedor).
 - **sucursal**: sucursal del vendedor asignado.
+- **ciudad**: ciudad inferida del punto (la más frecuente entre los 15 clientes actuales más cercanos). Es la que define si aplica la regla HORECA.
 - **dist_vecino_m**: distancia en metros al cliente de referencia más cercano.
 - **pct_ganador**: qué parte del peso total de los 15 clientes cercanos (ponderados por distancia) corresponde al vendedor ganador; cerca de 1 es un resultado claro, cerca de 0,5 es un borde disputado.
 - **segundo_legajo / segundo_vendedor**: el vendedor que quedó segundo en la votación.
 - **confianza**: `OK` si el vecino más cercano está a menos de 5.000 m; `REVISAR` si está más lejos; `SIN DATOS` si no había ningún cliente de referencia cerca.
-- **motivo**: cómo se llegó al resultado (p. ej. "HORECA a 216 m", "12 de 15 clientes cercanos son de este vendedor", o "rubro desconocido" si el rubro no está en `rubros.csv`).
+- **motivo**: cómo se llegó al resultado (p. ej. "HORECA atiende ROSARIO (110 clientes)", "sin HORECA en ARIAS", "12 de 15 clientes cercanos son de este vendedor", o "rubro desconocido" si el rubro no está en `rubros.csv`).
 
 Si el archivo de entrada ya tenía una columna con alguno de estos nombres, se conserva con el sufijo `_entrada` (por ejemplo `zona_entrada`) para no perder información.
 
 ### Cómo se decide el vendedor, en criollo
 
-Si el rubro es HORECA (bar, café, restorán, etc.) y hay clientes actuales de algún vendedor HORECA a menos de `radio_horeca_m` (1.500 m), el negocio se le asigna a ese vendedor. Si no hay HORECA cerca (o el rubro no lo es), se miran los 15 clientes actuales más cercanos de vendedores Plaza/Campaña/Especial. Cada uno de esos clientes suma para el vendedor que ya lo atiende, con un peso de `1 / (distancia_m + 50)`, así los más cercanos pesan más. Se queda con el negocio el vendedor que más peso acumula; la zona es la más frecuente entre los clientes cercanos de ese vendedor. Un rubro que no figura en `rubros.csv` se trata como no-HORECA y el motivo dice "rubro desconocido".
+Primero se deduce la ciudad del punto: la más frecuente entre los 15 clientes actuales más cercanos (así no depende de cómo venga escrita la ciudad en el scraping). Si el rubro es HORECA (bar, café, restorán, etc.) y algún vendedor HORECA ya tiene clientes en esa ciudad, el negocio se le asigna a ese vendedor, sin importar a cuántos metros esté su cliente más cercano; si en la ciudad hay más de un HORECA, gana el que tiene más clientes cerca del punto. Si en la ciudad no hay HORECA (o el rubro no lo es), se miran los 15 clientes actuales más cercanos de vendedores Plaza/Campaña/Especial. Cada uno de esos clientes suma para el vendedor que ya lo atiende, con un peso de `1 / (distancia_m + 50)`, así los más cercanos pesan más. Se queda con el negocio el vendedor que más peso acumula; la zona es la más frecuente entre los clientes cercanos de ese vendedor. Un rubro que no figura en `rubros.csv` se trata como no-HORECA y el motivo dice "rubro desconocido".
 
 ## Cómo ajustar `rubros.csv`
 
@@ -106,8 +107,7 @@ Define qué rubros son HORECA y cuáles no. Se edita con Excel o un editor de te
 
 | Clave | Qué controla | Valor actual |
 |---|---|---|
-| `radio_horeca_m` | Radio para buscar un vendedor HORECA cerca | 1.500 |
-| `k_vecinos` | Cuántos clientes actuales cercanos se miran para decidir | 15 |
+| `k_vecinos` | Cuántos clientes actuales cercanos se miran para decidir el vendedor y para inferir la ciudad | 15 |
 | `umbral_revisar_m` | Distancia a partir de la cual la confianza pasa a `REVISAR` | 5.000 |
 | `suavizado_m` | Metros que se suman a la distancia al ponderar los votos | 50 |
 | `eps_agrupamiento_m` | Distancia máxima para agrupar clientes en un polígono de zona | 3.000 |
@@ -128,5 +128,5 @@ Corre 45 tests: limpieza de datos, regla de asignación, manejo de errores del C
 - No geocodifica direcciones: hace falta lat/lon de cada negocio nuevo, no alcanza con el texto de la dirección.
 - Las zonas del mapa son polígonos aproximados según dónde están los clientes actuales de cada vendedor, no son límites "oficiales".
 - La grilla de dominio solo se calcula donde ya hay clientes.
-- La regla HORECA es puramente geográfica (radio en metros), sin otro criterio comercial.
+- La regla HORECA depende del campo ciudad de la base de clientes: si una ciudad está mal cargada o dividida en localidades (típico en el Gran Buenos Aires), un HORECA que atiende la localidad de al lado no se considera "en la ciudad".
 - Entre Plaza, Campaña y Especial la asignación es solo por cercanía a los clientes actuales; no considera tipo de negocio ni volumen de compra.

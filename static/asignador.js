@@ -12,8 +12,8 @@
   const TIPOS_ASIGNABLES = new Set(["MINORISTA PLAZA", "MINORISTA CAMPA", "ESPECIAL"]);
   const LAT_MIN = -56.0, LAT_MAX = -21.0, LON_MIN = -74.0, LON_MAX = -53.0;
 
-  function vacio(motivo) {
-    return { legajo: "", vendedor: "", tipo_vendedor: "", zona: "", sucursal: "", dist_vecino_m: null,
+  function vacio(motivo, ciudad = "") {
+    return { legajo: "", vendedor: "", tipo_vendedor: "", zona: "", sucursal: "", ciudad, dist_vecino_m: null,
              pct_ganador: null, segundo_legajo: "", segundo_vendedor: "", confianza: "SIN DATOS",
              motivo, vecinos: [] };
   }
@@ -27,8 +27,23 @@
   }
 
   function crearAsignador(clientes, cfg) {
-    const min = clientes.filter((c) => TIPOS_ASIGNABLES.has(c.tipo));
-    const hor = clientes.filter((c) => c.tipo === "HORECA");
+    // Mismo universo que gdt/asignador.py: asignables + HORECA.
+    const base = clientes.filter((c) => TIPOS_ASIGNABLES.has(c.tipo) || c.tipo === "HORECA");
+    const min = base.filter((c) => TIPOS_ASIGNABLES.has(c.tipo));
+    const hor = base.filter((c) => c.tipo === "HORECA");
+    const ciudadesHoreca = new Set(hor.map((c) => c.ciudad || "").filter(Boolean));
+
+    // Ciudad del punto: la más frecuente entre los k clientes más cercanos (empate → la del más cercano).
+    function ciudadDe(lat, lon) {
+      if (!base.length) return "";
+      const pares = conDistancias(base, lat, lon).sort(cmpVecino).slice(0, Math.min(cfg.k_vecinos, base.length));
+      const ciudades = pares.map((p) => p.c.ciudad || "");
+      const cuenta = new Map();
+      ciudades.forEach((c) => cuenta.set(c, (cuenta.get(c) || 0) + 1));
+      let mejor = ciudades[0];
+      for (const c of ciudades) if (cuenta.get(c) > cuenta.get(mejor)) mejor = c;
+      return mejor;
+    }
 
     function conDistancias(lista, lat, lon) {
       return lista.map((c) => ({ c, d: haversineM(lat, lon, c.lat, c.lon) }));
@@ -47,7 +62,7 @@
       return { ranking, vecinos, pares };
     }
 
-    function resultado({ ranking, vecinos, pares }, motivo) {
+    function resultado({ ranking, vecinos, pares }, motivo, ciudad) {
       const legajo = ranking[0][0];
       const total = ranking.reduce((s, kv) => s + kv[1], 0);
       const fila = pares.find((p) => p.c.legajo === legajo).c;
@@ -60,7 +75,7 @@
       const segNombre = segundo ? pares.find((p) => p.c.legajo === segundo).c.vendedor : "";
       const dmin = pares[0].d;
       return {
-        legajo, vendedor: fila.vendedor, tipo_vendedor: fila.tipo, zona, sucursal: fila.sucursal,
+        legajo, vendedor: fila.vendedor, tipo_vendedor: fila.tipo, zona, sucursal: fila.sucursal, ciudad,
         dist_vecino_m: Math.round(dmin * 10) / 10, pct_ganador: Math.round((ranking[0][1] / total) * 1000) / 1000,
         segundo_legajo: segundo, segundo_vendedor: segNombre,
         confianza: dmin > cfg.umbral_revisar_m ? "REVISAR" : "OK", motivo, vecinos,
@@ -73,21 +88,23 @@
         return vacio("coordenadas fuera de Argentina");
       }
       const notas = [];
+      const ciudad = ciudadDe(lat, lon);
       if (esHoreca) {
-        const cerca = conDistancias(hor, lat, lon).filter((p) => p.d <= cfg.radio_horeca_m);
-        if (cerca.length) {
-          const v = votar(cerca);
-          return resultado(v, `HORECA a ${Math.round(v.pares[0].d)} m`);
+        // La ciudad manda: si un HORECA tiene clientes en la ciudad del punto, el bar es suyo.
+        if (ciudad && ciudadesHoreca.has(ciudad)) {
+          const v = votar(conDistancias(hor.filter((c) => (c.ciudad || "") === ciudad), lat, lon));
+          const nCiudad = v.pares.filter((p) => p.c.legajo === v.ranking[0][0]).length;
+          return resultado(v, [`HORECA atiende ${ciudad} (${nCiudad} clientes)`, ...notas].join("; "), ciudad);
         }
-        notas.push(`sin HORECA a ${cfg.radio_horeca_m} m`);
+        notas.push(`sin HORECA en ${ciudad || "ciudad desconocida"}`);
       }
       if (!min.length) {
-        return vacio(["sin clientes de referencia", ...notas].join("; "));
+        return vacio(["sin clientes de referencia", ...notas].join("; "), ciudad);
       }
       const pares = conDistancias(min, lat, lon).sort(cmpVecino).slice(0, Math.min(cfg.k_vecinos, min.length));
       const v = votar(pares);
       const nGan = pares.filter((p) => p.c.legajo === v.ranking[0][0]).length;
-      return resultado(v, [...notas, `${nGan} de ${pares.length} clientes cercanos son de este vendedor`].join("; "));
+      return resultado(v, [...notas, `${nGan} de ${pares.length} clientes cercanos son de este vendedor`].join("; "), ciudad);
     }
 
     return { asignar };

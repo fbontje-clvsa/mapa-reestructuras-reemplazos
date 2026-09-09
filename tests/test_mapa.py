@@ -46,6 +46,7 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     assert len(datos["clientes"]["Rosario"]) == 25
     assert datos["clientes"]["Rosario"][0][2] in datos["vendedores"]
     assert datos["clientes"]["Rosario"][0][4] == ""       # tipo_cliente nulo, nunca NaN
+    assert datos["clientes"]["Rosario"][0][6] == "ROSARIO"  # ciudad, la usa el asignador del mapa
     colores = [v["color"] for v in datos["vendedores"].values()]
     assert len(set(colores)) == 3                        # un color distinto por vendedor
     html = renderizar(datos, RAIZ / "static" / "plantilla.html", RAIZ / "static" / "asignador.js")

@@ -6,7 +6,7 @@ from gdt.asignador import Asignador
 from gdt.datos import cargar_clientes, cargar_config, cargar_rubros
 
 RAIZ = Path(__file__).resolve().parents[1]
-EXACTAS = ["legajo", "vendedor", "tipo_vendedor", "zona", "sucursal", "confianza", "motivo",
+EXACTAS = ["legajo", "vendedor", "tipo_vendedor", "zona", "sucursal", "ciudad", "confianza", "motivo",
            "segundo_legajo", "segundo_vendedor"]
 
 @pytest.mark.skipif(not shutil.which("node") or not (RAIZ / "base_clientes.csv").exists(),
@@ -23,7 +23,7 @@ def test_paridad_python_js(tmp_path):
     consultas.append(dict(lat=-60.6395, lon=-32.9442, esHoreca=False))
     py = [asg.asignar(q["lat"], q["lon"], es_horeca=q["esHoreca"]) for q in consultas]
 
-    datos = dict(clientes=clientes[["lat", "lon", "legajo", "vendedor", "tipo", "zona", "sucursal"]]
+    datos = dict(clientes=clientes[["lat", "lon", "legajo", "vendedor", "tipo", "zona", "sucursal", "ciudad"]]
                  .to_dict(orient="records"), cfg=cfg)
     (tmp_path / "datos.json").write_text(json.dumps(datos), encoding="utf-8")
     (tmp_path / "consultas.json").write_text(json.dumps(consultas), encoding="utf-8")

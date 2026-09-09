@@ -51,7 +51,7 @@
   </div>
   <label>Simular cliente nuevo (clic en el mapa)</label>
   <div class="fila"><input type="checkbox" id="es-horeca"> <span>Es bar / HORECA</span></div>
-  <div class="fila"><span>Radio HORECA (m)</span><input type="number" id="radio" step="100" min="100" style="width:90px"></div>
+  <div class="fila" style="color:#6b7280">Si en la ciudad del punto hay un vendedor HORECA, el bar va a ese HORECA.</div>
   <div id="leyenda"></div>
 </div>
 <div id="pie"></div>
@@ -68,9 +68,9 @@ const DATOS = __DATOS__;
   const todos = [];
   for (const suc in DATOS.clientes) for (const c of DATOS.clientes[suc]) {
     const v = V[c[2]];
-    todos.push({ lat: c[0], lon: c[1], legajo: c[2], vendedor: v.nombre, tipo: v.tipo, zona: c[3], sucursal: suc });
+    todos.push({ lat: c[0], lon: c[1], legajo: c[2], vendedor: v.nombre, tipo: v.tipo, zona: c[3], sucursal: suc, ciudad: c[6] || "" });
   }
-  let asignador = GDT.crearAsignador(todos, cfg);
+  const asignador = GDT.crearAsignador(todos, cfg);
 
   const mapa = L.map("mapa", { preferCanvas: true }).setView([-34.0, -61.0], 5);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -125,7 +125,7 @@ const DATOS = __DATOS__;
     if (encuadrar && bounds.isValid()) mapa.fitBounds(bounds.pad(0.05));
     leyenda(suc);
     document.getElementById("pie").textContent =
-      `${cli.length} clientes · generado ${DATOS.generado} · k=${cfg.k_vecinos}, HORECA ${cfg.radio_horeca_m} m`;
+      `${cli.length} clientes · generado ${DATOS.generado} · k=${cfg.k_vecinos} · HORECA por ciudad`;
   }
 
   function leyenda(suc) {
@@ -154,13 +154,6 @@ const DATOS = __DATOS__;
   }
   for (const k in capas) document.getElementById("c-" + k).addEventListener("change", sincronizarCapas);
   sel.addEventListener("change", () => dibujar(sel.value));
-  document.getElementById("radio").value = cfg.radio_horeca_m;
-  document.getElementById("radio").addEventListener("change", (e) => {
-    const v = Number(e.target.value);
-    cfg.radio_horeca_m = v > 0 ? v : cfg.radio_horeca_m;   // nunca 0 ni negativo
-    e.target.value = cfg.radio_horeca_m;
-    asignador = GDT.crearAsignador(todos, cfg);
-  });
 
   let marcador = null;
   mapa.on("click", (e) => {
@@ -173,6 +166,7 @@ const DATOS = __DATOS__;
     const html = `<div class="popup">
       <h3>${r.vendedor || "Sin asignar"} <span class="tag ${tag}">${r.confianza}</span></h3>
       <div>Legajo <b>${r.legajo}</b> · ${r.tipo_vendedor} · Zona <b>${r.zona}</b> · ${r.sucursal}</div>
+      <div>Ciudad inferida: <b>${r.ciudad || "desconocida"}</b></div>
       <div>${r.motivo} · ${r.pct_ganador != null ? Math.round(r.pct_ganador * 100) + "% del puntaje" : ""}</div>
       ${r.segundo_legajo ? `<div>2º: ${r.segundo_vendedor} (${r.segundo_legajo})</div>` : ""}
       <div style="margin-top:4px;color:#6b7280">${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}${esHoreca ? " · simulado como HORECA" : ""}</div>

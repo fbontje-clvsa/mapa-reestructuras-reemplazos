@@ -9,7 +9,7 @@ TIPO_HORECA = "HORECA"
 LAT_MIN, LAT_MAX = -56.0, -21.0
 LON_MIN, LON_MAX = -74.0, -53.0
 COLUMNAS_CLIENTES = ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                     "legajo", "vendedor", "tipo", "sucursal"]
+                     "legajo", "vendedor", "tipo", "sucursal", "ciudad"]
 
 def cargar_config(path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -55,6 +55,10 @@ def cargar_clientes(path_clientes, path_zonas):
         # "vendedor" y "legajo_vendedor" estan cruzadas (vendedor trae un legajo), asi que nunca
         # se debe usar el valor propio del cliente.
         m["vendedor"] = m["vendedor_zona"]
+    if "ciudad" not in m.columns:
+        m["ciudad"] = ""
+    # La ciudad define la regla HORECA: normalizada para comparar (mayúsculas, sin espacios).
+    m["ciudad"] = m["ciudad"].fillna("").astype(str).str.strip().str.upper()
     m = m[m["tipo"].isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     clientes = m[COLUMNAS_CLIENTES].reset_index(drop=True)
     return clientes, descartados
