@@ -9,7 +9,7 @@ TIPO_HORECA = "HORECA"
 LAT_MIN, LAT_MAX = -56.0, -21.0
 LON_MIN, LON_MAX = -74.0, -53.0
 COLUMNAS_CLIENTES = ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                     "legajo", "vendedor", "tipo", "sucursal", "ciudad"]
+                     "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle"]
 
 def cargar_config(path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -59,6 +59,19 @@ def cargar_clientes(path_clientes, path_zonas):
         m["ciudad"] = ""
     # La ciudad define la regla HORECA: normalizada para comparar (mayúsculas, sin espacios).
     m["ciudad"] = m["ciudad"].fillna("").astype(str).str.strip().str.upper()
+    # La calle solo viaja al export de reemplazos; se conserva tal cual viene.
+    m["calle"] = m["calle"].fillna("").astype(str).str.strip() if "calle" in m.columns else ""
     m = m[m["tipo"].isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     clientes = m[COLUMNAS_CLIENTES].reset_index(drop=True)
     return clientes, descartados
+
+
+def contar_sin_coordenadas(descartados, path_zonas) -> dict:
+    """Clientes sin coordenadas válidas por legajo. El legajo sale de zonas_vendedores vía
+    zona_ventas == NOMBRE_ZONA (las columnas vendedor/legajo_vendedor de la base están cruzadas)."""
+    if descartados.empty or "zona_ventas" not in descartados.columns:
+        return {}
+    z = cargar_zonas(path_zonas)
+    m = descartados[["zona_ventas"]].merge(z[["nombre_zona", "legajo"]], left_on="zona_ventas",
+                                           right_on="nombre_zona", how="inner")
+    return {str(k): int(v) for k, v in m.groupby("legajo").size().items()}

@@ -1,6 +1,6 @@
 import pandas as pd
 from gdt.datos import (limpiar_coordenadas, normalizar_rubro, cargar_rubros, cargar_zonas,
-                       cargar_clientes, TIPOS_ASIGNABLES)
+                       cargar_clientes, contar_sin_coordenadas, TIPOS_ASIGNABLES)
 
 def test_limpiar_coordenadas_descarta_ceros_y_sin_decimal():
     df = pd.DataFrame({"latitud": ["-32.95", "0.000000000", "-346808446", "", "-32.9"],
@@ -54,7 +54,8 @@ def test_cargar_zonas_y_clientes(tmp_path):
     cli.write_text("\n".join([",".join(cols)] + [",".join(f) for f in filas]) + "\n", encoding="utf-8")
     clientes, desc = cargar_clientes(cli, zonas)
     assert list(clientes.columns) == ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                                      "legajo", "vendedor", "tipo", "sucursal", "ciudad"]
+                                      "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle"]
+    assert clientes.loc[clientes.cliente == "1", "calle"].item() == ""   # la base de prueba no trae calle
     assert set(clientes.cliente) == {"1", "2", "5"}
     # ciudad normalizada: mayúsculas, sin espacios; vacío se conserva como ""
     assert clientes.loc[clientes.cliente == "1", "ciudad"].item() == "ROSARIO"
@@ -69,3 +70,29 @@ def test_cargar_zonas_y_clientes(tmp_path):
     assert fila5["nombre"] == "ALMACÉN LA ÑATA"
     assert fila5["vendedor"] == "JOSÉ PÉREZ" and fila5["sucursal"] == "Córdoba"
     assert len(desc) == 1 and desc.iloc[0]["sucursal"] == "Rosario"
+
+
+def test_cargar_clientes_trae_calle(tmp_path):
+    zonas = tmp_path / "zonas.csv"
+    zonas.write_text(
+        "ZONA,NOMBRE_ZONA,LEGAJO_VENDEDOR,NOMBRE_VENDEDOR,TIPO_VENDEDOR,LEGAJO_SUPERVISOR,NOMBRE_SUPERVISOR,CODIGO_SUCURSAL,SUCURSAL\n"
+        "002110,ZONA 021-10,0000003035,JORGE ROMERO,MINORISTA PLAZA,1,SUP,0200,Rosario\n", encoding="utf-8")
+    cli = tmp_path / "clientes.csv"
+    cli.write_text("cliente,nombre,tipo_cliente,latitud,longitud,zona_ventas,sucursal,calle\n"
+                   "1,A,TRADICIONAL,-32.95,-60.65,ZONA 021-10,Rosario,CÓRDOBA 1200\n"
+                   "2,B,TRADICIONAL,-32.96,-60.66,ZONA 021-10,Rosario,\n", encoding="utf-8")
+    clientes, _ = cargar_clientes(cli, zonas)
+    assert clientes.set_index("cliente").calle.to_dict() == {"1": "CÓRDOBA 1200", "2": ""}
+
+
+def test_contar_sin_coordenadas_por_legajo_via_zonas(tmp_path):
+    zonas = tmp_path / "zonas.csv"
+    zonas.write_text(
+        "ZONA,NOMBRE_ZONA,LEGAJO_VENDEDOR,NOMBRE_VENDEDOR,TIPO_VENDEDOR,LEGAJO_SUPERVISOR,NOMBRE_SUPERVISOR,CODIGO_SUCURSAL,SUCURSAL\n"
+        "002110,ZONA 021-10,0000003035,JORGE ROMERO,MINORISTA PLAZA,1,SUP,0200,Rosario\n"
+        "002142,ZONA 021-42,0020000428,JONATAN CASALES,HORECA,1,SUP,0200,Rosario\n", encoding="utf-8")
+    # legajo_vendedor trae un nombre (columnas cruzadas, como en la base real): no debe usarse.
+    desc = pd.DataFrame({"zona_ventas": ["ZONA 021-10", "ZONA 021-10", "ZONA 021-42", "ZONA INEXISTENTE"],
+                         "legajo_vendedor": ["JORGE ROMERO"] * 4})
+    assert contar_sin_coordenadas(desc, zonas) == {"0000003035": 2, "0020000428": 1}
+    assert contar_sin_coordenadas(desc.iloc[0:0], zonas) == {}
