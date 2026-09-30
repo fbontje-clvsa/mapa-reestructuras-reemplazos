@@ -1,0 +1,131 @@
+"""Regla de reemplazos (static/reemplazos.js), probada vía Node con datos sintéticos.
+0.001° de latitud ≈ 111 m; 0.0001° de longitud ≈ 9 m a la latitud de Rosario."""
+import json
+import random
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[1]
+JS = RAIZ / "static" / "reemplazos.js"
+CFG = {"k_vecinos": 15, "umbral_revisar_m": 5000, "suavizado_m": 50}
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="requiere node")
+
+
+def cli(cod, lat, lon, legajo, tipo="MINORISTA PLAZA", suc="Rosario", zona="Z1", nombre=None):
+    return dict(cliente=cod, nombre=nombre or f"CLI {cod}", calle=f"CALLE {cod}", ciudad="ROSARIO",
+                lat=lat, lon=lon, legajo=legajo, vendedor=f"V{legajo}", tipo=tipo, zona=zona, sucursal=suc)
+
+
+def grupo(prefijo, legajo, lat, lon, n, **kw):
+    return [cli(f"{prefijo}{i}", lat, lon + i * 0.0001, legajo, **kw) for i in range(n)]
+
+
+def correr(tmp_path, clientes, ausentes, tope=None, cfg=CFG, sucursal="Rosario", check=True):
+    p = tmp_path / "entrada.json"
+    p.write_text(json.dumps(dict(clientes=clientes, cfg=cfg,
+                                 opciones=dict(sucursal=sucursal, ausentes=ausentes, tope=tope))),
+                 encoding="utf-8")
+    out = subprocess.run(["node", str(JS), str(p)], capture_output=True, text=True, encoding="utf-8")
+    if not check:
+        return out
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_excluye_ausentes_y_otras_sucursales(tmp_path):
+    clientes = (grupo("A", "A", -32.950, -60.650, 3, zona="Z2") + grupo("B", "B", -32.9501, -60.650, 3)
+                + grupo("C", "C", -32.950, -60.639, 5)                    # ~1 km al este
+                + grupo("D", "D", -32.950, -60.650, 5, suc="Otra"))       # pegado, pero de otra sucursal
+    r = correr(tmp_path, clientes, ["A", "B"])
+    filas = r["filas"]
+    assert [f["legajo_titular"] for f in filas] == ["A"] * 3 + ["B"] * 3    # orden: titular, zona, nombre
+    assert [f["nombre"] for f in filas[:3]] == ["CLI A0", "CLI A1", "CLI A2"]
+    assert {f["legajo_reemplazo"] for f in filas} == {"C"}
+    assert all(f["motivo"] == "5 de 5 clientes cercanos son de este vendedor" for f in filas)
+    assert all(f["confianza"] == "OK" and 900 < f["dist_reemplazo_m"] < 1100 for f in filas)
+    f = filas[0]
+    assert (f["cliente"], f["calle"], f["zona"], f["titular"], f["tipo_titular"], f["reemplazo"]) == \
+           ("A0", "CALLE A0", "Z2", "VA", "MINORISTA PLAZA", "VC")
+    assert f["segundo_legajo"] == "" and f["segundo_vendedor"] == ""
+
+
+def test_admite_candidato_de_otro_tipo(tmp_path):
+    clientes = (grupo("A", "A", -32.950, -60.650, 3) + grupo("H", "H", -32.9502, -60.650, 3, tipo="HORECA")
+                + grupo("P", "P", -32.950, -60.630, 3))
+    filas = correr(tmp_path, clientes, ["A"])["filas"]
+    assert {(f["legajo_reemplazo"], f["tipo_reemplazo"]) for f in filas} == {("H", "HORECA")}
+    assert all(f["segundo_legajo"] == "P" and f["segundo_vendedor"] == "VP" for f in filas)
+
+
+def _caso_tope():
+    # X pegado a los clientes de A, Y a ~1,9 km. El cliente más lejano de X tiene el código más chico:
+    # si el reparto fuera por código (y no por distancia) se quedaría con el cupo.
+    return (grupo("X", "X", -32.950, -60.650, 5) + grupo("Y", "Y", -32.950, -60.630, 5)
+            + [cli("003", -32.951, -60.650, "A"), cli("002", -32.952, -60.650, "A"),
+               cli("001", -32.953, -60.650, "A")])
+
+
+def test_tope_desborda_al_segundo_por_orden_de_cercania(tmp_path):
+    r = correr(tmp_path, _caso_tope(), ["A"], tope=2)
+    por = {f["cliente"]: f for f in r["filas"]}
+    assert por["003"]["legajo_reemplazo"] == por["002"]["legajo_reemplazo"] == "X"
+    assert por["003"]["segundo_legajo"] == "Y"
+    assert por["001"]["legajo_reemplazo"] == "Y" and por["001"]["segundo_legajo"] == ""
+    assert por["001"]["motivo"] == "VX completo (tope 2); 2º candidato; 5 de 10 clientes cercanos son de este vendedor"
+    assert r["resumen"] == {
+        "cargas": [dict(legajo="X", vendedor="VX", tipo="MINORISTA PLAZA", n=2, enTope=True),
+                   dict(legajo="Y", vendedor="VY", tipo="MINORISTA PLAZA", n=1, enTope=False)],
+        "revisar": 0, "sinReemplazo": 0}
+    sin_tope = correr(tmp_path, _caso_tope(), ["A"])
+    assert {f["legajo_reemplazo"] for f in sin_tope["filas"]} == {"X"}
+    assert sin_tope["resumen"]["cargas"][0]["enTope"] is False
+
+
+def test_extension_fuera_de_los_k_y_sin_reemplazo_por_tope(tmp_path):
+    cfg = dict(CFG, k_vecinos=2)   # solo votan los 2 más cercanos: siempre de X
+    clientes = (grupo("X", "X", -32.950, -60.650, 3) + grupo("Y", "Y", -32.950, -60.630, 3)
+                + [cli("a1", -32.951, -60.650, "A"), cli("a2", -32.952, -60.650, "A"),
+                   cli("a3", -32.953, -60.650, "A")])
+    r = correr(tmp_path, clientes, ["A"], tope=1, cfg=cfg)
+    por = {f["cliente"]: f for f in r["filas"]}
+    assert por["a1"]["legajo_reemplazo"] == "X"
+    assert por["a1"]["motivo"] == "2 de 2 clientes cercanos son de este vendedor"
+    assert por["a2"]["legajo_reemplazo"] == "Y"
+    assert por["a2"]["motivo"] == ("VX completo (tope 1); 2º candidato; "
+                                   "sin candidato cercano con cupo; vendedor con cliente más cercano")
+    a3 = por["a3"]
+    assert (a3["legajo_reemplazo"], a3["reemplazo"], a3["dist_reemplazo_m"], a3["confianza"], a3["motivo"]) == \
+           ("", "", None, "SIN REEMPLAZO", "todos los candidatos llegaron al tope (1)")
+    assert r["resumen"]["sinReemplazo"] == 1
+
+
+def test_sin_otros_vendedores_en_la_sucursal(tmp_path):
+    clientes = grupo("A", "A", -32.950, -60.650, 2) + grupo("Z", "Z", -32.950, -60.650, 2, suc="Otra")
+    r = correr(tmp_path, clientes, ["A"])
+    assert all(f["confianza"] == "SIN REEMPLAZO" and f["motivo"] == "sin otros vendedores en la sucursal"
+               for f in r["filas"])
+    assert r["resumen"] == {"cargas": [], "revisar": 0, "sinReemplazo": 2}
+
+
+def test_revisar_si_el_reemplazo_queda_lejos(tmp_path):
+    clientes = grupo("X", "X", -32.950, -60.650, 3) + [cli("a", -33.040, -60.650, "A")]   # ~10 km al sur
+    r = correr(tmp_path, clientes, ["A"])
+    f = r["filas"][0]
+    assert f["confianza"] == "REVISAR" and 9900 < f["dist_reemplazo_m"] < 10100
+    assert r["resumen"]["revisar"] == 1
+
+
+def test_determinista_ante_el_orden_de_entrada(tmp_path):
+    base = _caso_tope()
+    mezclado = base[:]
+    random.Random(1).shuffle(mezclado)
+    assert correr(tmp_path, base, ["A"], tope=2) == correr(tmp_path, mezclado, ["A"], tope=2)
+
+
+@pytest.mark.parametrize("tope", [0, -3, 2.5, "10"])
+def test_tope_invalido_es_error(tmp_path, tope):
+    out = correr(tmp_path, _caso_tope(), ["A"], tope=tope, check=False)
+    assert out.returncode != 0 and "tope inválido" in out.stderr
