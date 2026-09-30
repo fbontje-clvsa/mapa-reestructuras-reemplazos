@@ -199,15 +199,25 @@
     "legajo_reemplazo", "reemplazo", "tipo_reemplazo", "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m",
     "confianza", "motivo"];
 
+  // Códigos (empiezan con 0: 0300005244): van como ="..." para que Excel no les borre los ceros de adelante.
+  const CODIGOS = new Set(["cliente", "zona", "legajo_titular", "legajo_reemplazo", "segundo_legajo"]);
+
   function celda(v) {
-    const s = v == null ? "" : String(v);
+    let s = v == null ? "" : String(v);
+    if (typeof v === "string" && /^[=+\-@]/.test(s)) s = "'" + s;   // que Excel no lo tome como fórmula
     return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function celdaCodigo(v) {
+    const s = v == null ? "" : String(v);
+    return s === "" || s.includes('"') ? celda(v) : `="${s}"`;
   }
 
   // Mismo formato que asignar.py: ";" y UTF-8 con BOM, así Excel lo abre directo.
   function filasCSV(filas) {
-    const lineas = [COLUMNAS_CSV.join(";")].concat(filas.map((f) => COLUMNAS_CSV.map((c) => celda(f[c])).join(";")));
-    return "﻿" + lineas.join("\r\n") + "\r\n";
+    const lineas = [COLUMNAS_CSV.join(";")].concat(filas.map((f) =>
+      COLUMNAS_CSV.map((c) => (CODIGOS.has(c) ? celdaCodigo(f[c]) : celda(f[c]))).join(";")));
+    return "\ufeff" + lineas.join("\r\n") + "\r\n";
   }
 
   function nombreArchivo(sucursal, fecha) {

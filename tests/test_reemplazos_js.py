@@ -138,14 +138,19 @@ ENCABEZADO = ("cliente;nombre;calle;ciudad;zona;legajo_titular;titular;tipo_titu
 def test_csv_con_bom_separador_y_escapes(tmp_path):
     clientes = (grupo("X", "X", -32.950, -60.650, 3)
                 + [cli("a1", -32.951, -60.650, "A", nombre='BAR "EL; PUNTO"'),
-                   cli("a2", -32.952, -60.650, "A")])
+                   cli("a2", -32.952, -60.650, "A"),
+                   cli("a3", -32.953, -60.650, "A", zona="Z2", nombre="=SUMA(1;2)")])
     csv = correr(tmp_path, clientes, ["A"], tope=1)["csv"]
-    assert csv.startswith("﻿" + ENCABEZADO + "\r\n")
+    assert csv.startswith("\ufeff" + ENCABEZADO + "\r\n")
     lineas = csv[1:].split("\r\n")
-    assert len(lineas) == 4 and lineas[-1] == ""           # encabezado + 2 filas + salto final
-    assert lineas[1].startswith('a1;"BAR ""EL; PUNTO""";CALLE a1;ROSARIO;Z1;A;VA;MINORISTA PLAZA;X;VX;')
+    assert len(lineas) == 5 and lineas[-1] == ""           # encabezado + 3 filas + salto final
+    # Códigos como ="..." para que Excel no les borre los ceros de adelante.
+    assert lineas[1].startswith('="a1";"BAR ""EL; PUNTO""";CALLE a1;ROSARIO;="Z1";="A";VA;MINORISTA PLAZA;="X";VX;')
     sin = lineas[2].split(";")
-    assert sin[0] == "a2" and sin[13] == "" and sin[14] == "SIN REEMPLAZO"   # distancia vacía, no "null"
+    assert sin[0] == '="a2"' and sin[13] == "" and sin[14] == "SIN REEMPLAZO"   # distancia vacía, no "null"
+    assert sin[8] == "" and sin[11] == ""                  # sin reemplazo: legajo vacío, no =""
+    # Texto que Excel tomaría como fórmula: va con ' adelante (y sigue entre comillas si lleva ";").
+    assert lineas[3].startswith('="a3";"\'=SUMA(1;2)";CALLE a3;')
 
 
 def test_nombre_de_archivo():

@@ -65,8 +65,10 @@ Columnas del CSV:
 - **legajo_reemplazo, reemplazo, tipo_reemplazo**: quién lo cubre.
 - **segundo_legajo, segundo_vendedor**: el siguiente candidato, por si hay que cambiarlo a mano.
 - **dist_reemplazo_m**: metros hasta el cliente más cercano del reemplazo.
-- **confianza**: `OK` (el reemplazo tiene un cliente a menos de 5.000 m), `REVISAR` (más lejos) o `SIN REEMPLAZO` (todos llegaron al tope o no hay otros vendedores en la sucursal).
+- **confianza**: `OK` (el reemplazo tiene un cliente a 5.000 m o menos), `REVISAR` (más lejos) o `SIN REEMPLAZO` (todos llegaron al tope o no hay otros vendedores en la sucursal).
 - **motivo**: por qué, p. ej. "9 de 15 clientes cercanos son de este vendedor" o "Pérez completo (tope 60); 2º candidato".
+
+Los códigos (cliente, zona y legajos) se escriben de forma que Excel conserve los ceros de adelante (`0300005244` no se convierte en `300005244`) al abrir el CSV con doble clic.
 
 Los clientes del ausente **sin coordenadas válidas** no están en el mapa ni en el CSV; el resumen avisa cuántos son para reasignarlos a mano.
 
