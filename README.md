@@ -43,6 +43,33 @@ De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argenti
 - **Clic en cualquier punto**: abre un popup con el vendedor que le correspondería a un negocio nuevo ahí, su zona, el segundo candidato y la lista de clientes actuales cercanos que definieron el resultado.
 - **Casillero "Es bar / HORECA"**: simula que el punto es un bar/café/restorán, para ver si cae en un vendedor HORECA. El popup muestra también la ciudad inferida del punto.
 
+## Cómo armar reemplazos (vacaciones o licencias)
+
+En el panel del mapa, abrí **Reemplazos (vacaciones / licencias)**:
+
+1. Elegí la sucursal y marcá uno o más **vendedores ausentes** (el buscador filtra por nombre o legajo).
+2. Si querés, cargá un **tope de clientes extra por reemplazo** (vacío = sin tope).
+3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. El resumen muestra cuántos clientes extra recibe cada reemplazo; tocar uno resalta solo esos clientes.
+4. Tocá **Descargar CSV** para bajar `reemplazos_<sucursal>_<fecha>.csv` (separado por `;`, se abre directo en Excel).
+
+Cambiar la sucursal, los ausentes o el tope borra el cálculo; hay que volver a tocar **Calcular**.
+
+### Cómo se elige el reemplazo, en criollo
+
+Para cada cliente del ausente se miran los 15 clientes más cercanos de **los demás vendedores de la misma sucursal** (de cualquier tipo: Plaza, Campaña, Especial u HORECA; nunca otro ausente). Cada uno suma para su vendedor con un peso de `1 / (distancia_m + 50)`, igual que en el asignador, y el que más suma queda primero. Si hay tope, se reparte empezando por los clientes más pegados a su primer candidato; cuando un reemplazo llega al tope, los siguientes pasan al 2º candidato, después al 3º, y si ninguno de los cercanos tiene cupo, al vendedor con cupo que tenga el cliente más cercano.
+
+Columnas del CSV:
+
+- **cliente, nombre, calle, ciudad, zona**: datos del cliente a cubrir.
+- **legajo_titular, titular, tipo_titular**: el vendedor ausente.
+- **legajo_reemplazo, reemplazo, tipo_reemplazo**: quién lo cubre.
+- **segundo_legajo, segundo_vendedor**: el siguiente candidato, por si hay que cambiarlo a mano.
+- **dist_reemplazo_m**: metros hasta el cliente más cercano del reemplazo.
+- **confianza**: `OK` (el reemplazo tiene un cliente a menos de 5.000 m), `REVISAR` (más lejos) o `SIN REEMPLAZO` (todos llegaron al tope o no hay otros vendedores en la sucursal).
+- **motivo**: por qué, p. ej. "9 de 15 clientes cercanos son de este vendedor" o "Pérez completo (tope 60); 2º candidato".
+
+Los clientes del ausente **sin coordenadas válidas** no están en el mapa ni en el CSV; el resumen avisa cuántos son para reasignarlos a mano.
+
 ## Cómo asignar un archivo de negocios nuevos
 
 ```

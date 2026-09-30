@@ -154,3 +154,19 @@ def test_nombre_de_archivo():
                           " R.nombreArchivo('Córdoba', new Date(2026, 0, 5)))"],
                          cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", check=True)
     assert out.stdout == "reemplazos_Casa_Central_2026-09-30.csv|reemplazos_Córdoba_2026-01-05.csv"
+
+
+@pytest.mark.skipif(not (RAIZ / "base_clientes.csv").exists(), reason="requiere los CSV reales")
+def test_humo_con_datos_reales(tmp_path):
+    from gdt.datos import cargar_clientes, cargar_config
+    clientes, _ = cargar_clientes(RAIZ / "base_clientes.csv", RAIZ / "zonas_vendedores.csv")
+    cfg = cargar_config(RAIZ / "config.json")
+    ros = clientes[clientes.sucursal == "Rosario"]
+    ausente = ros.legajo.value_counts().index[0]            # el vendedor con más clientes de Rosario
+    cols = ["cliente", "nombre", "calle", "ciudad", "lat", "lon", "legajo", "vendedor", "tipo", "zona", "sucursal"]
+    r = correr(tmp_path, clientes[cols].fillna("").to_dict(orient="records"), [ausente], tope=None, cfg=cfg)
+    assert len(r["filas"]) == int((ros.legajo == ausente).sum())
+    reemplazos = {f["legajo_reemplazo"] for f in r["filas"]}
+    assert "" not in reemplazos and ausente not in reemplazos
+    assert reemplazos <= set(ros.legajo)                    # nunca de otra sucursal
+    assert r["csv"].count("\r\n") == len(r["filas"]) + 1
