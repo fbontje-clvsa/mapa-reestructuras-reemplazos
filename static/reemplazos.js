@@ -1,5 +1,6 @@
-/* Reemplazos GDT: para cada cliente de un vendedor ausente, propone un vendedor de la misma sucursal
-   con la misma votación por cercanía del asignador. Funciona en navegador (global GDT_REEMPLAZOS) y en Node. */
+/* Reemplazos GDT: para cada cliente de un vendedor ausente, propone un vendedor compatible de la misma sucursal
+   (minorista por minorista; HORECA por HORECA de su ciudad o, si no hay, minorista). Funciona en navegador
+   (global GDT_REEMPLAZOS) y en Node. */
 (function (root) {
   const esNode = typeof module !== "undefined" && module.exports;
   const { haversineM } = esNode ? require("./asignador.js") : root.GDT;
@@ -18,6 +19,9 @@
   const holgura = (a) => a * (1 + 1e-9) + 1e-18;
   const piso = (a) => a * (1 - 1e-9) - 1e-18;
   const CELDA_GRADOS = 0.05;   // ~5 km
+  const TIPOS_MIN = new Set(["MINORISTA PLAZA", "MINORISTA CAMPA", "ESPECIAL"]);
+  const TIPO_HORECA = "HORECA";
+  const redondeo1 = (x) => Math.round(x * 10) / 10;
 
   // El pool en arreglos planos, agrupado en celdas por legajo (una vez por cálculo), con senos y cosenos de
   // media latitud y media longitud ya calculados: la pasada por cliente no llama a funciones trigonométricas
@@ -126,6 +130,32 @@
     return { c, ranking: votaron.concat(resto), dmin, votos, k };
   }
 
+  // Resumen del resultado vigente (lo usan el cálculo y los cambios manuales).
+  function resumir(filas, tope) {
+    const t = tope == null ? null : tope;
+    const cargas = new Map();
+    for (const f of filas) {
+      if (!f.legajo_reemplazo) continue;
+      if (!cargas.has(f.legajo_reemplazo)) {
+        cargas.set(f.legajo_reemplazo, { legajo: f.legajo_reemplazo, vendedor: f.reemplazo, tipo: f.tipo_reemplazo,
+                                         n: 0, kilos: 0, visitas: 0 });
+      }
+      const g = cargas.get(f.legajo_reemplazo);
+      g.n++; g.kilos += f.kilos_12m || 0; g.visitas += f.frec_visita || 0;
+    }
+    const lista = [...cargas.values()]
+      .map((g) => Object.assign(g, { kilos: redondeo1(g.kilos), enTope: t !== null && g.n >= t, superaTope: t !== null && g.n > t }))
+      .sort((a, b) => (b.n - a.n) || cmpStr(a.legajo, b.legajo));
+    return {
+      cargas: lista,
+      revisar: filas.filter((f) => f.confianza === "REVISAR").length,
+      sinReemplazo: filas.filter((f) => f.confianza === "SIN REEMPLAZO").length,
+      manuales: filas.filter((f) => f.manual).length,
+      total: { n: filas.length, kilos: redondeo1(filas.reduce((s, f) => s + (f.kilos_12m || 0), 0)),
+               visitas: filas.reduce((s, f) => s + (f.frec_visita || 0), 0) },
+    };
+  }
+
   function calcularReemplazos(clientes, opciones, cfg) {
     const { sucursal, ausentes } = opciones;
     const tope = opciones.tope == null ? null : opciones.tope;
@@ -135,11 +165,46 @@
     const aus = new Set(ausentes);
     const deSuc = clientes.filter((c) => c.sucursal === sucursal);
     const pool = deSuc.filter((c) => !aus.has(c.legajo));
+    const pMin = pool.filter((c) => TIPOS_MIN.has(c.tipo)), pHor = pool.filter((c) => c.tipo === TIPO_HORECA);
     const info = new Map();
     for (const c of pool) if (!info.has(c.legajo)) info.set(c.legajo, { vendedor: c.vendedor, tipo: c.tipo });
+    const ppMin = prepararPool(pMin), ppHor = prepararPool(pHor);
+    const horPorCiudad = new Map();
+    for (const c of pHor) {
+      if (!c.ciudad) continue;
+      if (!horPorCiudad.has(c.ciudad)) horPorCiudad.set(c.ciudad, []);
+      horPorCiudad.get(c.ciudad).push(c);
+    }
+    const porDist = (m) => [...m.keys()].sort((a, b) => (m.get(a) - m.get(b)) || cmpStr(a, b));
 
-    const pp = prepararPool(pool);
-    const casos = deSuc.filter((c) => aus.has(c.legajo)).map((c) => rankingDe(c, pp, cfg));
+    // Minorista: solo minoristas. HORECA: primero los HORECA de su ciudad (votan todos, como en el asignador),
+    // después los minoristas.
+    function casoDe(c) {
+      const rMin = rankingDe(c, ppMin, cfg);
+      const caso = { c, ranking: rMin.ranking, dmin: rMin.dmin, votos: rMin.votos, k: rMin.k,
+                     esTitularHoreca: c.tipo === TIPO_HORECA, ciudad: c.ciudad || "", horeca: [], cuentaHor: new Map() };
+      const deCiudad = caso.esTitularHoreca && caso.ciudad ? horPorCiudad.get(caso.ciudad) || [] : [];
+      if (deCiudad.length) {
+        const dHor = rankingDe(c, ppHor, Object.assign({}, cfg, { k_vecinos: 0 })).dmin;   // más cercano en todo Phor
+        const puntaje = new Map(), dCiu = new Map();
+        for (const p of deCiudad) {
+          const d = haversineM(c.lat, c.lon, p.lat, p.lon);
+          puntaje.set(p.legajo, (puntaje.get(p.legajo) || 0) + 1 / (d + cfg.suavizado_m));
+          caso.cuentaHor.set(p.legajo, (caso.cuentaHor.get(p.legajo) || 0) + 1);
+          if (!dCiu.has(p.legajo) || d < dCiu.get(p.legajo)) dCiu.set(p.legajo, d);
+        }
+        caso.horeca = [...puntaje.keys()].sort((a, b) =>
+          (puntaje.get(b) - puntaje.get(a)) || (dCiu.get(a) - dCiu.get(b)) || cmpStr(a, b));
+        caso.ranking = caso.horeca.concat(rMin.ranking);
+        caso.dmin = new Map([...rMin.dmin, ...caso.horeca.map((l) => [l, dHor.get(l)])]);
+      }
+      const horDist = new Map(caso.horeca.map((l) => [l, caso.dmin.get(l)]));
+      caso.candidatos = porDist(horDist).concat(porDist(rMin.dmin)).map((l) =>
+        ({ legajo: l, vendedor: info.get(l).vendedor, tipo: info.get(l).tipo, dist_m: Math.round(caso.dmin.get(l)) }));
+      return caso;
+    }
+
+    const casos = deSuc.filter((c) => aus.has(c.legajo)).map(casoDe);
     // Primero los casos más claros: los más pegados a su primer candidato.
     const primera = (x) => (x.ranking.length ? x.dmin.get(x.ranking[0]) : Infinity);
     casos.sort((x, y) => {
@@ -149,50 +214,54 @@
 
     const carga = new Map();
     const lleno = (l) => tope !== null && (carga.get(l) || 0) >= tope;
-    const filas = casos.map(({ c, ranking, dmin, votos, k }) => {
-      const base = {
+    const filas = casos.map((caso) => {
+      const { c, ranking, dmin, votos, k } = caso;
+      const fila = {
         cliente: c.cliente, nombre: c.nombre, calle: c.calle, ciudad: c.ciudad, zona: c.zona, lat: c.lat, lon: c.lon,
-        legajo_titular: c.legajo, titular: c.vendedor, tipo_titular: c.tipo,
+        kilos_12m: c.kilos_12m || 0, frec_visita: c.frec_visita || 0,
+        legajo_titular: c.legajo, titular: c.vendedor, tipo_titular: c.tipo, candidatos: caso.candidatos,
       };
       const i = ranking.findIndex((l) => !lleno(l));
       if (i < 0) {
-        return Object.assign(base, {
+        Object.assign(fila, {
           legajo_reemplazo: "", reemplazo: "", tipo_reemplazo: "", segundo_legajo: "", segundo_vendedor: "",
           dist_reemplazo_m: null, confianza: "SIN REEMPLAZO",
-          motivo: ranking.length ? `todos los candidatos llegaron al tope (${tope})` : "sin otros vendedores en la sucursal",
+          motivo: ranking.length ? `todos los candidatos llegaron al tope (${tope})` : "sin otros vendedores compatibles en la sucursal",
+        });
+      } else {
+        const leg = ranking[i];
+        carga.set(leg, (carga.get(leg) || 0) + 1);
+        const esHor = caso.horeca.includes(leg);
+        const notas = [];
+        if (caso.esTitularHoreca && !esHor) {
+          notas.push(caso.horeca.length ? `HORECA de ${caso.ciudad} sin cupo` : `sin HORECA en ${caso.ciudad || "ciudad desconocida"}`);
+        }
+        if (i > 0) {
+          const nombres = ranking.slice(0, i).map((l) => info.get(l).vendedor).join(", ");
+          notas.push(`${nombres} ${i > 1 ? "completos" : "completo"} (tope ${tope}); ${i + 1}º candidato`);
+        }
+        if (esHor) notas.push(`HORECA atiende ${caso.ciudad} (${caso.cuentaHor.get(leg)} clientes)`);
+        else notas.push(votos.has(leg) ? `${votos.get(leg)} de ${k} clientes cercanos son de este vendedor`
+                                       : "sin candidato cercano con cupo; vendedor con cliente más cercano");
+        const seg = ranking[i + 1] || "";
+        const d = dmin.get(leg);
+        Object.assign(fila, {
+          legajo_reemplazo: leg, reemplazo: info.get(leg).vendedor, tipo_reemplazo: info.get(leg).tipo,
+          segundo_legajo: seg, segundo_vendedor: seg ? info.get(seg).vendedor : "",
+          dist_reemplazo_m: Math.round(d), confianza: d > cfg.umbral_revisar_m ? "REVISAR" : "OK",
+          motivo: notas.join("; "),
         });
       }
-      const leg = ranking[i];
-      carga.set(leg, (carga.get(leg) || 0) + 1);
-      const notas = [];
-      if (i > 0) {
-        const nombres = ranking.slice(0, i).map((l) => info.get(l).vendedor).join(", ");
-        notas.push(`${nombres} ${i > 1 ? "completos" : "completo"} (tope ${tope}); ${i + 1}º candidato`);
-      }
-      notas.push(votos.has(leg) ? `${votos.get(leg)} de ${k} clientes cercanos son de este vendedor`
-                                : "sin candidato cercano con cupo; vendedor con cliente más cercano");
-      const seg = ranking[i + 1] || "";
-      const d = dmin.get(leg);
-      return Object.assign(base, {
-        legajo_reemplazo: leg, reemplazo: info.get(leg).vendedor, tipo_reemplazo: info.get(leg).tipo,
-        segundo_legajo: seg, segundo_vendedor: seg ? info.get(seg).vendedor : "",
-        dist_reemplazo_m: Math.round(d), confianza: d > cfg.umbral_revisar_m ? "REVISAR" : "OK",
-        motivo: notas.join("; "),
+      // Lo que propuso el cálculo: un cambio manual se compara contra esto y puede volver a esto.
+      return Object.assign(fila, {
+        propuesto_legajo: fila.legajo_reemplazo, propuesto_vendedor: fila.reemplazo, propuesto_tipo: fila.tipo_reemplazo,
+        propuesto_dist: fila.dist_reemplazo_m, propuesto_confianza: fila.confianza, propuesto_motivo: fila.motivo,
+        manual: false,
       });
     });
     filas.sort((a, b) => cmpStr(a.titular, b.titular) || cmpStr(a.zona, b.zona) || cmpStr(a.nombre, b.nombre)
       || cmpStr(a.cliente, b.cliente));
-
-    const cargas = [...carga.entries()]
-      .map(([legajo, n]) => ({ legajo, vendedor: info.get(legajo).vendedor, tipo: info.get(legajo).tipo, n,
-                               enTope: tope !== null && n >= tope }))
-      .sort((a, b) => (b.n - a.n) || cmpStr(a.legajo, b.legajo));
-    const resumen = {
-      cargas,
-      revisar: filas.filter((f) => f.confianza === "REVISAR").length,
-      sinReemplazo: filas.filter((f) => f.confianza === "SIN REEMPLAZO").length,
-    };
-    return { filas, resumen };
+    return { filas, resumen: resumir(filas, tope) };
   }
 
   const COLUMNAS_CSV = ["cliente", "nombre", "calle", "ciudad", "zona", "legajo_titular", "titular", "tipo_titular",
@@ -226,7 +295,7 @@
     return `reemplazos_${String(sucursal).replace(/[^\p{L}\p{N}]+/gu, "_")}_${dia}.csv`;
   }
 
-  const API = { calcularReemplazos, filasCSV, nombreArchivo, COLUMNAS_CSV };
+  const API = { calcularReemplazos, resumir, filasCSV, nombreArchivo, COLUMNAS_CSV };
   if (esNode) {
     module.exports = API;
     if (require.main === module) {

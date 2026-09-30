@@ -14,9 +14,11 @@ CFG = {"k_vecinos": 15, "umbral_revisar_m": 5000, "suavizado_m": 50}
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="requiere node")
 
 
-def cli(cod, lat, lon, legajo, tipo="MINORISTA PLAZA", suc="Rosario", zona="Z1", nombre=None):
-    return dict(cliente=cod, nombre=nombre or f"CLI {cod}", calle=f"CALLE {cod}", ciudad="ROSARIO",
-                lat=lat, lon=lon, legajo=legajo, vendedor=f"V{legajo}", tipo=tipo, zona=zona, sucursal=suc)
+def cli(cod, lat, lon, legajo, tipo="MINORISTA PLAZA", suc="Rosario", zona="Z1", nombre=None, ciudad="ROSARIO",
+        kilos=0.0, frec=0):
+    return dict(cliente=cod, nombre=nombre or f"CLI {cod}", calle=f"CALLE {cod}", ciudad=ciudad,
+                lat=lat, lon=lon, legajo=legajo, vendedor=f"V{legajo}", tipo=tipo, zona=zona, sucursal=suc,
+                kilos_12m=kilos, frec_visita=frec)
 
 
 def grupo(prefijo, legajo, lat, lon, n, **kw):
@@ -52,12 +54,13 @@ def test_excluye_ausentes_y_otras_sucursales(tmp_path):
     assert f["segundo_legajo"] == "" and f["segundo_vendedor"] == ""
 
 
-def test_admite_candidato_de_otro_tipo(tmp_path):
+def test_minorista_nunca_es_reemplazado_por_horeca(tmp_path):
     clientes = (grupo("A", "A", -32.950, -60.650, 3) + grupo("H", "H", -32.9502, -60.650, 3, tipo="HORECA")
                 + grupo("P", "P", -32.950, -60.630, 3))
     filas = correr(tmp_path, clientes, ["A"])["filas"]
-    assert {(f["legajo_reemplazo"], f["tipo_reemplazo"]) for f in filas} == {("H", "HORECA")}
-    assert all(f["segundo_legajo"] == "P" and f["segundo_vendedor"] == "VP" for f in filas)
+    assert {(f["legajo_reemplazo"], f["tipo_reemplazo"]) for f in filas} == {("P", "MINORISTA PLAZA")}
+    assert all(f["segundo_legajo"] == "" for f in filas)
+    assert all([c["legajo"] for c in f["candidatos"]] == ["P"] for f in filas)   # el HORECA ni aparece
 
 
 def _caso_tope():
@@ -76,9 +79,11 @@ def test_tope_desborda_al_segundo_por_orden_de_cercania(tmp_path):
     assert por["001"]["legajo_reemplazo"] == "Y" and por["001"]["segundo_legajo"] == ""
     assert por["001"]["motivo"] == "VX completo (tope 2); 2º candidato; 5 de 10 clientes cercanos son de este vendedor"
     assert r["resumen"] == {
-        "cargas": [dict(legajo="X", vendedor="VX", tipo="MINORISTA PLAZA", n=2, enTope=True),
-                   dict(legajo="Y", vendedor="VY", tipo="MINORISTA PLAZA", n=1, enTope=False)],
-        "revisar": 0, "sinReemplazo": 0}
+        "cargas": [dict(legajo="X", vendedor="VX", tipo="MINORISTA PLAZA", n=2, kilos=0, visitas=0,
+                        enTope=True, superaTope=False),
+                   dict(legajo="Y", vendedor="VY", tipo="MINORISTA PLAZA", n=1, kilos=0, visitas=0,
+                        enTope=False, superaTope=False)],
+        "revisar": 0, "sinReemplazo": 0, "manuales": 0, "total": dict(n=3, kilos=0, visitas=0)}
     sin_tope = correr(tmp_path, _caso_tope(), ["A"])
     assert {f["legajo_reemplazo"] for f in sin_tope["filas"]} == {"X"}
     assert sin_tope["resumen"]["cargas"][0]["enTope"] is False
@@ -105,9 +110,10 @@ def test_extension_fuera_de_los_k_y_sin_reemplazo_por_tope(tmp_path):
 def test_sin_otros_vendedores_en_la_sucursal(tmp_path):
     clientes = grupo("A", "A", -32.950, -60.650, 2) + grupo("Z", "Z", -32.950, -60.650, 2, suc="Otra")
     r = correr(tmp_path, clientes, ["A"])
-    assert all(f["confianza"] == "SIN REEMPLAZO" and f["motivo"] == "sin otros vendedores en la sucursal"
+    assert all(f["confianza"] == "SIN REEMPLAZO" and f["motivo"] == "sin otros vendedores compatibles en la sucursal"
                for f in r["filas"])
-    assert r["resumen"] == {"cargas": [], "revisar": 0, "sinReemplazo": 2}
+    assert r["resumen"] == {"cargas": [], "revisar": 0, "sinReemplazo": 2, "manuales": 0,
+                            "total": dict(n=2, kilos=0, visitas=0)}
 
 
 def test_revisar_si_el_reemplazo_queda_lejos(tmp_path):
@@ -116,6 +122,59 @@ def test_revisar_si_el_reemplazo_queda_lejos(tmp_path):
     f = r["filas"][0]
     assert f["confianza"] == "REVISAR" and 9900 < f["dist_reemplazo_m"] < 10100
     assert r["resumen"]["revisar"] == 1
+
+
+def _caso_horeca():
+    # Titular HORECA "HA" con 2 bares en ROSARIO. Otro HORECA "HB" en ROSARIO a ~1,9 km; un Plaza "P" pegado.
+    # "HB" además tiene un cliente en FUNES, más cerca de los bares de HA que sus clientes de ROSARIO.
+    return ([cli("ha1", -32.9500, -60.6500, "HA", tipo="HORECA"), cli("ha2", -32.9510, -60.6500, "HA", tipo="HORECA")]
+            + grupo("HB", "HB", -32.950, -60.630, 3, tipo="HORECA")
+            + [cli("hbf", -32.9505, -60.6450, "HB", tipo="HORECA", ciudad="FUNES")]
+            + grupo("P", "P", -32.9502, -60.6501, 3))
+
+
+def test_horeca_va_al_horeca_de_su_ciudad(tmp_path):
+    por = {f["cliente"]: f for f in correr(tmp_path, _caso_horeca(), ["HA"])["filas"]}
+    f = por["ha1"]
+    assert (f["legajo_reemplazo"], f["tipo_reemplazo"]) == ("HB", "HORECA")
+    assert f["motivo"] == "HORECA atiende ROSARIO (3 clientes)"          # el de FUNES no cuenta
+    assert 440 < f["dist_reemplazo_m"] < 500                             # su cliente más cercano es el de FUNES (~467 m)
+    assert f["segundo_legajo"] == "P"
+    assert [c["legajo"] for c in f["candidatos"]] == ["HB", "P"]
+
+
+def test_horeca_sin_otro_horeca_en_su_ciudad_va_al_minorista(tmp_path):
+    clientes = [dict(c, ciudad="ARIAS") if c["legajo"] == "HA" else c for c in _caso_horeca()]
+    f = correr(tmp_path, clientes, ["HA"])["filas"][0]
+    assert f["legajo_reemplazo"] == "P"
+    assert f["motivo"] == "sin HORECA en ARIAS; 3 de 3 clientes cercanos son de este vendedor"
+    assert [c["legajo"] for c in f["candidatos"]] == ["P"]
+
+
+def test_horeca_con_ciudad_vacia(tmp_path):
+    clientes = [dict(c, ciudad="") if c["legajo"] == "HA" else c for c in _caso_horeca()]
+    f = correr(tmp_path, clientes, ["HA"])["filas"][0]
+    assert f["legajo_reemplazo"] == "P" and f["motivo"].startswith("sin HORECA en ciudad desconocida; ")
+
+
+def test_horeca_de_la_ciudad_lleno_pasa_al_minorista(tmp_path):
+    por = {f["cliente"]: f for f in correr(tmp_path, _caso_horeca(), ["HA"], tope=1)["filas"]}
+    llenos = [f for f in por.values() if f["legajo_reemplazo"] == "P"]
+    assert len(llenos) == 1
+    assert llenos[0]["motivo"] == ("HORECA de ROSARIO sin cupo; VHB completo (tope 1); 2º candidato; "
+                                   "3 de 3 clientes cercanos son de este vendedor")
+
+
+def test_filas_traen_kilos_frecuencia_y_totales(tmp_path):
+    clientes = (grupo("X", "X", -32.950, -60.650, 3)
+                + [cli("a1", -32.951, -60.650, "A", kilos=1000.25, frec=2),
+                   cli("a2", -32.952, -60.650, "A", kilos=-12.5, frec=3)])
+    r = correr(tmp_path, clientes, ["A"])
+    por = {f["cliente"]: f for f in r["filas"]}
+    assert (por["a1"]["kilos_12m"], por["a1"]["frec_visita"]) == (1000.25, 2)
+    assert por["a1"]["propuesto_legajo"] == "X" and por["a1"]["manual"] is False
+    assert r["resumen"]["cargas"][0]["kilos"] == 987.8 and r["resumen"]["cargas"][0]["visitas"] == 5
+    assert r["resumen"]["total"] == dict(n=2, kilos=987.8, visitas=5)
 
 
 def test_determinista_ante_el_orden_de_entrada(tmp_path):
