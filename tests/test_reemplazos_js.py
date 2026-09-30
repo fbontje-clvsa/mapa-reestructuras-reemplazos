@@ -263,11 +263,20 @@ def test_humo_con_datos_reales(tmp_path):
     clientes, _ = cargar_clientes(RAIZ / "base_clientes.csv", RAIZ / "zonas_vendedores.csv")
     cfg = cargar_config(RAIZ / "config.json")
     ros = clientes[clientes.sucursal == "Rosario"]
-    ausente = ros.legajo.value_counts().index[0]            # el vendedor con más clientes de Rosario
-    cols = ["cliente", "nombre", "calle", "ciudad", "lat", "lon", "legajo", "vendedor", "tipo", "zona", "sucursal"]
-    r = correr(tmp_path, clientes[cols].fillna("").to_dict(orient="records"), [ausente], tope=None, cfg=cfg)
-    assert len(r["filas"]) == int((ros.legajo == ausente).sum())
+    minor = ros[ros.tipo != "HORECA"].legajo.value_counts().index[0]
+    horeca = ros[ros.tipo == "HORECA"].legajo.value_counts().index[0]
+    cols = ["cliente", "nombre", "calle", "ciudad", "lat", "lon", "legajo", "vendedor", "tipo", "zona", "sucursal",
+            "kilos_12m", "frec_visita"]
+    r = correr(tmp_path, clientes[cols].fillna("").to_dict(orient="records"), [minor, horeca], tope=None, cfg=cfg)
+    assert len(r["filas"]) == int(ros.legajo.isin([minor, horeca]).sum())
     reemplazos = {f["legajo_reemplazo"] for f in r["filas"]}
-    assert "" not in reemplazos and ausente not in reemplazos
-    assert reemplazos <= set(ros.legajo)                    # nunca de otra sucursal
+    assert "" not in reemplazos and not reemplazos & {minor, horeca}
+    assert reemplazos <= set(ros.legajo)
+    horeca_ciudad = {(l, ci) for l, ci in zip(ros[ros.tipo == "HORECA"].legajo, ros[ros.tipo == "HORECA"].ciudad)}
+    for f in r["filas"]:
+        if f["tipo_titular"] != "HORECA":
+            assert f["tipo_reemplazo"] != "HORECA"
+        elif f["tipo_reemplazo"] == "HORECA":
+            assert (f["legajo_reemplazo"], f["ciudad"]) in horeca_ciudad
+    assert r["resumen"]["total"]["n"] == len(r["filas"])
     assert r["csv"].count("\r\n") == len(r["filas"]) + 1

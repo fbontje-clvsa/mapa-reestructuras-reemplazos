@@ -49,24 +49,37 @@ En el panel del mapa, abrí **Reemplazos (vacaciones / licencias)**:
 
 1. Elegí la sucursal y marcá uno o más **vendedores ausentes** (el buscador filtra por nombre o legajo).
 2. Si querés, cargá un **tope de clientes extra por reemplazo** (vacío = sin tope).
-3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. El resumen muestra cuántos clientes extra recibe cada reemplazo; tocar uno resalta solo esos clientes.
+3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. El resumen muestra, por reemplazante, cuántos clientes extra recibe, cuántos kilos de los últimos 12 meses y cuántas visitas suma ("+n · +kilos kg · +visitas"), más arriba la cartera total a cubrir; tocar un reemplazante resalta solo esos clientes. Pasando el mouse por un cliente (o tocándolo) el tooltip/popup muestra también sus kilos de los últimos 12 meses y su frecuencia de visita.
 4. Tocá **Descargar CSV** para bajar `reemplazos_<sucursal>_<fecha>.csv` (separado por `;`, se abre directo en Excel).
 
-Cambiar la sucursal, los ausentes o el tope borra el cálculo; hay que volver a tocar **Calcular**.
+Cambiar la sucursal, los ausentes o el tope borra el cálculo; hay que volver a tocar **Calcular** (si hay cambios manuales vigentes, primero pide confirmación porque se pierden).
 
 ### Cómo se elige el reemplazo, en criollo
 
-Para cada cliente del ausente se miran los 15 clientes más cercanos de **los demás vendedores de la misma sucursal** (de cualquier tipo: Plaza, Campaña, Especial u HORECA; nunca otro ausente). Cada uno suma para su vendedor con un peso de `1 / (distancia_m + 50)`, igual que en el asignador, y el que más suma queda primero. Si hay tope, se reparte empezando por los clientes más pegados a su primer candidato; cuando un reemplazo llega al tope, los siguientes pasan al 2º candidato, después al 3º, y si ninguno de los cercanos tiene cupo, al vendedor con cupo que tenga el cliente más cercano.
+Si el ausente es **minorista** (Plaza, Campaña o Especial), sus clientes solo pueden ir a otro vendedor minorista de la misma sucursal: nunca a un HORECA. Para cada cliente se miran los 15 clientes minoristas más cercanos de los demás vendedores; cada uno suma para su vendedor con un peso de `1 / (distancia_m + 50)`, igual que en el asignador, y el que más suma queda primero.
+
+Si el ausente es **HORECA**, primero votan todos los clientes HORECA de la misma ciudad que el cliente a cubrir (no solo los 15 más cercanos), y después entra el ranking minorista de siempre como respaldo. En criollo: va a otro HORECA de su ciudad si hay alguno con cupo; si no hay HORECA en esa ciudad, o los que hay están llenos, pasa al vendedor minorista más cercano. Ejemplos de motivo:
+
+- `"sin HORECA en ROSARIO"`: no hay ningún HORECA con clientes en esa ciudad, así que se resolvió por minorista.
+- `"HORECA de ROSARIO sin cupo"`: había HORECA en la ciudad, pero todos llegaron al tope.
+- `"HORECA atiende ROSARIO (12 clientes)"`: el reemplazo es otro HORECA que ya atiende esa ciudad.
+
+Si hay tope, se reparte empezando por los clientes más pegados a su primer candidato; cuando un reemplazo llega al tope, los siguientes pasan al 2º candidato, después al 3º, y si ninguno de los cercanos tiene cupo, al vendedor con cupo que tenga el cliente más cercano.
+
+### Cambiar un reemplazo a mano
+
+Después de Calcular, un clic en cualquier cliente reemplazado (incluidos los que quedaron SIN REEMPLAZO) abre un popup con un desplegable **Reemplazo**, con los vendedores compatibles (minoristas, o HORECA de la ciudad más minoristas si el titular era HORECA) ordenados por cercanía. Elegir otro vendedor repinta el mapa y el resumen al toque, y el motivo de esa fila pasa a `"cambio manual (propuesto: <vendedor que había calculado el sistema>)"`; un cambio manual puede superar el tope. Volver a elegir el vendedor propuesto originalmente deshace el cambio. Si tocás Calcular de nuevo (o cambiás sucursal, ausentes o tope) con cambios manuales pendientes, se pide confirmar porque se descartan.
 
 Columnas del CSV:
 
 - **cliente, nombre, calle, ciudad, zona**: datos del cliente a cubrir.
+- **kilos_ult12m, frec_visita**: kilos vendidos en los últimos 12 meses (con coma decimal, p. ej. `1234,5`) y frecuencia de visita del cliente.
 - **legajo_titular, titular, tipo_titular**: el vendedor ausente.
 - **legajo_reemplazo, reemplazo, tipo_reemplazo**: quién lo cubre.
 - **segundo_legajo, segundo_vendedor**: el siguiente candidato, por si hay que cambiarlo a mano.
 - **dist_reemplazo_m**: metros hasta el cliente más cercano del reemplazo.
-- **confianza**: `OK` (el reemplazo tiene un cliente a 5.000 m o menos), `REVISAR` (más lejos) o `SIN REEMPLAZO` (todos llegaron al tope o no hay otros vendedores en la sucursal).
-- **motivo**: por qué, p. ej. "9 de 15 clientes cercanos son de este vendedor" o "Pérez completo (tope 60); 2º candidato".
+- **confianza**: `OK` (el reemplazo tiene un cliente a 5.000 m o menos), `REVISAR` (más lejos) o `SIN REEMPLAZO` (todos llegaron al tope o no hay otros vendedores compatibles en la sucursal).
+- **motivo**: por qué, p. ej. "9 de 15 clientes cercanos son de este vendedor", "Pérez completo (tope 60); 2º candidato" o "cambio manual (propuesto: Pérez)".
 
 Los códigos (cliente, zona y legajos) se escriben de forma que Excel conserve los ceros de adelante (`0300005244` no se convierte en `300005244`) al abrir el CSV con doble clic.
 
