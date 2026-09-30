@@ -54,7 +54,8 @@ def test_cargar_zonas_y_clientes(tmp_path):
     cli.write_text("\n".join([",".join(cols)] + [",".join(f) for f in filas]) + "\n", encoding="utf-8")
     clientes, desc = cargar_clientes(cli, zonas)
     assert list(clientes.columns) == ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                                      "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle"]
+                                      "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle",
+                                      "kilos_12m", "frec_visita"]
     assert clientes.loc[clientes.cliente == "1", "calle"].item() == ""   # la base de prueba no trae calle
     assert set(clientes.cliente) == {"1", "2", "5"}
     # ciudad normalizada: mayúsculas, sin espacios; vacío se conserva como ""
@@ -96,3 +97,19 @@ def test_contar_sin_coordenadas_por_legajo_via_zonas(tmp_path):
                          "legajo_vendedor": ["JORGE ROMERO"] * 4})
     assert contar_sin_coordenadas(desc, zonas) == {"0000003035": 2, "0020000428": 1}
     assert contar_sin_coordenadas(desc.iloc[0:0], zonas) == {}
+
+
+def test_cargar_clientes_trae_kilos_y_frecuencia(tmp_path):
+    zonas = tmp_path / "zonas.csv"
+    zonas.write_text(
+        "ZONA,NOMBRE_ZONA,LEGAJO_VENDEDOR,NOMBRE_VENDEDOR,TIPO_VENDEDOR,LEGAJO_SUPERVISOR,NOMBRE_SUPERVISOR,CODIGO_SUCURSAL,SUCURSAL\n"
+        "002110,ZONA 021-10,0000003035,JORGE ROMERO,MINORISTA PLAZA,1,SUP,0200,Rosario\n", encoding="utf-8")
+    cli = tmp_path / "clientes.csv"
+    cli.write_text("cliente,nombre,tipo_cliente,latitud,longitud,zona_ventas,sucursal,VENTAS_KILOS_ULT12_MESES,frec_visita\n"
+                   "1,A,TRADICIONAL,-32.95,-60.65,ZONA 021-10,Rosario,1234.56,3\n"
+                   "2,B,TRADICIONAL,-32.96,-60.66,ZONA 021-10,Rosario,,\n"
+                   "3,C,TRADICIONAL,-32.97,-60.67,ZONA 021-10,Rosario,-12.5,x\n", encoding="utf-8")
+    clientes, _ = cargar_clientes(cli, zonas)
+    c = clientes.set_index("cliente")
+    assert c.kilos_12m.to_dict() == {"1": 1234.56, "2": 0.0, "3": -12.5}
+    assert c.frec_visita.to_dict() == {"1": 3, "2": 0, "3": 0}

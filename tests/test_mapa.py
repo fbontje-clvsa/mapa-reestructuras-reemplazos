@@ -44,6 +44,10 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     df.loc[df.index[1], "nombre"] = "BAR </script> S.A."  # no debe cortar el bloque de datos
     df["calle"] = ""
     df.loc[df.index[0], "calle"] = "AV SIEMPRE VIVA 742"
+    df["kilos_12m"] = 0.0
+    df.loc[df.index[0], "kilos_12m"] = 1234.56
+    df["frec_visita"] = 0
+    df.loc[df.index[0], "frec_visita"] = 3
     asg = Asignador(df, config, rubros)
     polis = poligonos_por_vendedor(df, config["eps_agrupamiento_m"])
     grilla = grilla_dominio(df, asg, 300)
@@ -56,6 +60,9 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     assert datos["clientes"]["Rosario"][0][6] == "ROSARIO"  # ciudad, la usa el asignador del mapa
     assert datos["clientes"]["Rosario"][0][7] == "P0"                   # código de cliente
     assert datos["clientes"]["Rosario"][0][8] == "AV SIEMPRE VIVA 742"  # calle
+    assert datos["clientes"]["Rosario"][0][9] == 1234.6     # kilos 12 meses, 1 decimal
+    assert datos["clientes"]["Rosario"][0][10] == 3         # frecuencia de visita
+    assert datos["clientes"]["Rosario"][1][9] == 0.0 and datos["clientes"]["Rosario"][1][10] == 0
     assert datos["clientes"]["Rosario"][1][8] == ""
     assert datos["sin_coord"] == {"0001": 3}
     assert armar_datos(df, polis, grilla, config)["sin_coord"] == {}

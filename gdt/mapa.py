@@ -38,12 +38,14 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
         # fillna en todo texto: un NaN se serializaria como el literal NaN, que no es JSON valido.
         ciudad = g.ciudad.fillna("") if "ciudad" in g.columns else [""] * len(g)
         calle = g.calle.fillna("") if "calle" in g.columns else [""] * len(g)
-        # Posiciones 7 y 8 (codigo y calle) solo las usa el modulo de reemplazos; van al final
-        # para no mover los indices que ya usa la plantilla.
-        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci, cod, ca]
-                        for a, b, l, z, t, n, ci, cod, ca in
+        kilos = g.kilos_12m.fillna(0) if "kilos_12m" in g.columns else [0.0] * len(g)
+        frec = g.frec_visita.fillna(0) if "frec_visita" in g.columns else [0] * len(g)
+        # Posiciones 7 a 10 (codigo, calle, kilos 12 meses, frecuencia) solo las usa el modulo de reemplazos;
+        # van al final para no mover los indices que ya usa la plantilla.
+        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci, cod, ca, round(float(kg), 1), int(fr)]
+                        for a, b, l, z, t, n, ci, cod, ca, kg, fr in
                         zip(g.lat, g.lon, g.legajo.fillna(""), g.zona.fillna(""), g.tipo_cliente.fillna(""),
-                            g.nombre.fillna(""), ciudad, g.cliente.fillna(""), calle)]
+                            g.nombre.fillna(""), ciudad, g.cliente.fillna(""), calle, kilos, frec)]
     polis = {}
     for p in poligonos:
         polis.setdefault(p["sucursal"], []).append(dict(legajo=p["legajo"], n=p["n"], geometry=p["geometry"]))

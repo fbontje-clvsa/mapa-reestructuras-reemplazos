@@ -9,7 +9,7 @@ TIPO_HORECA = "HORECA"
 LAT_MIN, LAT_MAX = -56.0, -21.0
 LON_MIN, LON_MAX = -74.0, -53.0
 COLUMNAS_CLIENTES = ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                     "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle"]
+                     "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle", "kilos_12m", "frec_visita"]
 
 def cargar_config(path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -61,6 +61,12 @@ def cargar_clientes(path_clientes, path_zonas):
     m["ciudad"] = m["ciudad"].fillna("").astype(str).str.strip().str.upper()
     # La calle solo viaja al export de reemplazos; se conserva tal cual viene.
     m["calle"] = m["calle"].fillna("").astype(str).str.strip() if "calle" in m.columns else ""
+    # Datos comerciales que muestra el módulo de reemplazos: kilos de 12 meses (negativos = devoluciones,
+    # se conservan) y frecuencia de visita.
+    kilos = m["VENTAS_KILOS_ULT12_MESES"] if "VENTAS_KILOS_ULT12_MESES" in m.columns else pd.Series(0.0, index=m.index)
+    m["kilos_12m"] = pd.to_numeric(kilos, errors="coerce").fillna(0.0).astype(float)
+    frec = m["frec_visita"] if "frec_visita" in m.columns else pd.Series(0, index=m.index)
+    m["frec_visita"] = pd.to_numeric(frec, errors="coerce").fillna(0).astype(int)
     m = m[m["tipo"].isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     clientes = m[COLUMNAS_CLIENTES].reset_index(drop=True)
     return clientes, descartados
