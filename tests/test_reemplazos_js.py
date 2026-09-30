@@ -129,3 +129,28 @@ def test_determinista_ante_el_orden_de_entrada(tmp_path):
 def test_tope_invalido_es_error(tmp_path, tope):
     out = correr(tmp_path, _caso_tope(), ["A"], tope=tope, check=False)
     assert out.returncode != 0 and "tope inválido" in out.stderr
+
+
+ENCABEZADO = ("cliente;nombre;calle;ciudad;zona;legajo_titular;titular;tipo_titular;legajo_reemplazo;"
+              "reemplazo;tipo_reemplazo;segundo_legajo;segundo_vendedor;dist_reemplazo_m;confianza;motivo")
+
+
+def test_csv_con_bom_separador_y_escapes(tmp_path):
+    clientes = (grupo("X", "X", -32.950, -60.650, 3)
+                + [cli("a1", -32.951, -60.650, "A", nombre='BAR "EL; PUNTO"'),
+                   cli("a2", -32.952, -60.650, "A")])
+    csv = correr(tmp_path, clientes, ["A"], tope=1)["csv"]
+    assert csv.startswith("﻿" + ENCABEZADO + "\r\n")
+    lineas = csv[1:].split("\r\n")
+    assert len(lineas) == 4 and lineas[-1] == ""           # encabezado + 2 filas + salto final
+    assert lineas[1].startswith('a1;"BAR ""EL; PUNTO""";CALLE a1;ROSARIO;Z1;A;VA;MINORISTA PLAZA;X;VX;')
+    sin = lineas[2].split(";")
+    assert sin[0] == "a2" and sin[13] == "" and sin[14] == "SIN REEMPLAZO"   # distancia vacía, no "null"
+
+
+def test_nombre_de_archivo():
+    out = subprocess.run(["node", "-e", "const R = require('./static/reemplazos.js');"
+                          "process.stdout.write(R.nombreArchivo('Casa Central', new Date(2026, 8, 30)) + '|' +"
+                          " R.nombreArchivo('Córdoba', new Date(2026, 0, 5)))"],
+                         cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", check=True)
+    assert out.stdout == "reemplazos_Casa_Central_2026-09-30.csv|reemplazos_Córdoba_2026-01-05.csv"

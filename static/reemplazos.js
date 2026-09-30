@@ -99,13 +99,35 @@
     return { filas, resumen };
   }
 
-  const API = { calcularReemplazos };
+  const COLUMNAS_CSV = ["cliente", "nombre", "calle", "ciudad", "zona", "legajo_titular", "titular", "tipo_titular",
+    "legajo_reemplazo", "reemplazo", "tipo_reemplazo", "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m",
+    "confianza", "motivo"];
+
+  function celda(v) {
+    const s = v == null ? "" : String(v);
+    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  // Mismo formato que asignar.py: ";" y UTF-8 con BOM, así Excel lo abre directo.
+  function filasCSV(filas) {
+    const lineas = [COLUMNAS_CSV.join(";")].concat(filas.map((f) => COLUMNAS_CSV.map((c) => celda(f[c])).join(";")));
+    return "﻿" + lineas.join("\r\n") + "\r\n";
+  }
+
+  function nombreArchivo(sucursal, fecha) {
+    const dos = (n) => String(n).padStart(2, "0");
+    const dia = `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}`;
+    return `reemplazos_${String(sucursal).replace(/[^\p{L}\p{N}]+/gu, "_")}_${dia}.csv`;
+  }
+
+  const API = { calcularReemplazos, filasCSV, nombreArchivo, COLUMNAS_CSV };
   if (esNode) {
     module.exports = API;
     if (require.main === module) {
       const fs = require("fs");
       const e = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-      process.stdout.write(JSON.stringify(calcularReemplazos(e.clientes, e.opciones, e.cfg)));
+      const r = calcularReemplazos(e.clientes, e.opciones, e.cfg);
+      process.stdout.write(JSON.stringify(Object.assign(r, { csv: filasCSV(r.filas) })));
     }
   } else {
     root.GDT_REEMPLAZOS = API;
