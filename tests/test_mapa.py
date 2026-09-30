@@ -37,24 +37,32 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     df = clientes_sinteticos.copy()
     df.loc[df.index[0], "tipo_cliente"] = None            # nulo -> debe salir como ""
     df.loc[df.index[1], "nombre"] = "BAR </script> S.A."  # no debe cortar el bloque de datos
+    df["calle"] = ""
+    df.loc[df.index[0], "calle"] = "AV SIEMPRE VIVA 742"
     asg = Asignador(df, config, rubros)
     polis = poligonos_por_vendedor(df, config["eps_agrupamiento_m"])
     grilla = grilla_dominio(df, asg, 300)
-    datos = armar_datos(df, polis, grilla, config)
+    datos = armar_datos(df, polis, grilla, config, sin_coord={"0001": 3})
     assert datos["sucursales"] == ["Rosario"]
     assert set(datos["vendedores"]) == {"0001", "0002", "0009"}
     assert len(datos["clientes"]["Rosario"]) == 25
     assert datos["clientes"]["Rosario"][0][2] in datos["vendedores"]
     assert datos["clientes"]["Rosario"][0][4] == ""       # tipo_cliente nulo, nunca NaN
     assert datos["clientes"]["Rosario"][0][6] == "ROSARIO"  # ciudad, la usa el asignador del mapa
+    assert datos["clientes"]["Rosario"][0][7] == "P0"                   # código de cliente
+    assert datos["clientes"]["Rosario"][0][8] == "AV SIEMPRE VIVA 742"  # calle
+    assert datos["clientes"]["Rosario"][1][8] == ""
+    assert datos["sin_coord"] == {"0001": 3}
+    assert armar_datos(df, polis, grilla, config)["sin_coord"] == {}
     colores = [v["color"] for v in datos["vendedores"].values()]
     assert len(set(colores)) == 3                        # un color distinto por vendedor
-    html = renderizar(datos, RAIZ / "static" / "plantilla.html", RAIZ / "static" / "asignador.js")
-    assert "__DATOS__" not in html and "__ASIGNADOR_JS__" not in html
-    assert "crearAsignador" in html and "L.map" in html and "PLAZA UNO" in html
+    html = renderizar(datos, RAIZ / "static" / "plantilla.html", RAIZ / "static" / "asignador.js",
+                      RAIZ / "static" / "reemplazos.js")
+    assert "__DATOS__" not in html and "__ASIGNADOR_JS__" not in html and "__REEMPLAZOS_JS__" not in html
+    assert "crearAsignador" in html and "calcularReemplazos" in html and "L.map" in html and "PLAZA UNO" in html
     linea = html.split("const DATOS = ", 1)[1].split(";\n", 1)[0]
     assert "</script>" not in linea and "<\\/script>" in linea   # el </ va escapado
-    assert html.count("</script>") == 5                          # los 5 cierres de la plantilla
+    assert html.count("</script>") == 6                          # los 6 cierres de la plantilla
     assert "No se pudo cargar el mapa: hace falta conexión a internet" in html   # aviso sin Leaflet
     embebido = json.loads(linea, parse_constant=_sin_literales)  # estricto: sin NaN/Infinity
     assert embebido["clientes"]["Rosario"][1][5] == "BAR </script> S.A."

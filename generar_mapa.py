@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from gdt.asignador import Asignador
-from gdt.datos import cargar_clientes, cargar_config, cargar_rubros
+from gdt.datos import cargar_clientes, cargar_config, cargar_rubros, contar_sin_coordenadas
 from gdt.mapa import armar_datos, renderizar
 from gdt.zonas import grilla_dominio, poligonos_por_vendedor
 
@@ -27,6 +27,7 @@ def main(argv=None):
     clientes, descartados = cargar_clientes(a.clientes, a.zonas)
     print(f"{len(clientes)} clientes geolocalizados; {len(descartados)} descartados sin coordenadas válidas")
     print(descartados.groupby("sucursal").size().sort_values(ascending=False).to_string())
+    sin_coord = contar_sin_coordenadas(descartados, a.zonas)
     # Conteo barato de filas del CSV (una linea por cliente) para saber cuantos con coordenadas
     # validas quedaron afuera por el tipo de vendedor (DIRECTO, EJEC DE CUENTAS o sin tipo).
     total_filas = sum(1 for _ in open(a.clientes, encoding="utf-8-sig")) - 1
@@ -37,8 +38,8 @@ def main(argv=None):
     print(f"{len(polis)} polígonos ({time.time()-t0:.0f} s)")
     grilla = [] if a.sin_grilla else grilla_dominio(clientes, asg, cfg["hex_m"])
     print(f"{len(grilla)} celdas de grilla ({time.time()-t0:.0f} s)")
-    html = renderizar(armar_datos(clientes, polis, grilla, cfg), RAIZ / "static" / "plantilla.html",
-                      RAIZ / "static" / "asignador.js")
+    html = renderizar(armar_datos(clientes, polis, grilla, cfg, sin_coord), RAIZ / "static" / "plantilla.html",
+                      RAIZ / "static" / "asignador.js", RAIZ / "static" / "reemplazos.js")
     Path(a.salida).write_text(html, encoding="utf-8")
     print(f"-> {a.salida} ({Path(a.salida).stat().st_size/1e6:.1f} MB, {time.time()-t0:.0f} s)")
     return 0

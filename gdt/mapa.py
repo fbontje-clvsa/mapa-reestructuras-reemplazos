@@ -20,7 +20,7 @@ def color_para(indice):
     return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
 
 
-def armar_datos(clientes, poligonos, grilla, config):
+def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
     # Solo vendedores que van al mapa: los asignables mas HORECA. DIRECTO/EJEC nunca participan.
     clientes = clientes[clientes.tipo.isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     sucursales = sorted(clientes.sucursal.unique())
@@ -37,9 +37,13 @@ def armar_datos(clientes, poligonos, grilla, config):
     for suc, g in clientes.groupby("sucursal"):
         # fillna en todo texto: un NaN se serializaria como el literal NaN, que no es JSON valido.
         ciudad = g.ciudad.fillna("") if "ciudad" in g.columns else [""] * len(g)
-        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci] for a, b, l, z, t, n, ci in
-                        zip(g.lat, g.lon, g.legajo.fillna(""), g.zona.fillna(""),
-                            g.tipo_cliente.fillna(""), g.nombre.fillna(""), ciudad)]
+        calle = g.calle.fillna("") if "calle" in g.columns else [""] * len(g)
+        # Posiciones 7 y 8 (codigo y calle) solo las usa el modulo de reemplazos; van al final
+        # para no mover los indices que ya usa la plantilla.
+        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci, cod, ca]
+                        for a, b, l, z, t, n, ci, cod, ca in
+                        zip(g.lat, g.lon, g.legajo.fillna(""), g.zona.fillna(""), g.tipo_cliente.fillna(""),
+                            g.nombre.fillna(""), ciudad, g.cliente.fillna(""), calle)]
     polis = {}
     for p in poligonos:
         polis.setdefault(p["sucursal"], []).append(dict(legajo=p["legajo"], n=p["n"], geometry=p["geometry"]))
@@ -48,12 +52,14 @@ def armar_datos(clientes, poligonos, grilla, config):
         suc = vendedores[c["legajo"]]["sucursal"]
         gr.setdefault(suc, []).append([c["lat"], c["lon"], c["legajo"], c["pct"]])
     return dict(config=config, sucursales=sucursales, vendedores=vendedores, clientes=por_suc,
-                poligonos=polis, grilla=gr, generado=date.today().isoformat())
+                poligonos=polis, grilla=gr, sin_coord=dict(sin_coord or {}), generado=date.today().isoformat())
 
 
-def renderizar(datos, plantilla_path, asignador_js_path):
+def renderizar(datos, plantilla_path, asignador_js_path, reemplazos_js_path):
     plantilla = Path(plantilla_path).read_text(encoding="utf-8")
     js = Path(asignador_js_path).read_text(encoding="utf-8")
+    js_reemp = Path(reemplazos_js_path).read_text(encoding="utf-8")
     # "<\/" es JSON valido y evita que un nombre con "</script>" corte el bloque de datos.
     embebido = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    return plantilla.replace("__ASIGNADOR_JS__", js).replace("__DATOS__", embebido)
+    return (plantilla.replace("__ASIGNADOR_JS__", js).replace("__REEMPLAZOS_JS__", js_reemp)
+            .replace("__DATOS__", embebido))
