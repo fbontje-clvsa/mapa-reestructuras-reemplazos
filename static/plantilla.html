@@ -140,14 +140,14 @@ const DATOS = __DATOS__;
     }
     if (reemp) dibujarReemplazos(bounds);
     for (const p of (DATOS.poligonos[suc] || [])) {
-      if (ocultos.has(p.legajo)) continue;
+      if (ocultos.has(p.legajo) || (cubiertos && cubiertos.has(p.legajo))) continue;   // la zona del ausente no compite
       const v = V[p.legajo];
       L.geoJSON(p.geometry, { style: { color: v.color, weight: 1.5, fillColor: v.color, fillOpacity: 0.18 } })
         .bindTooltip(`${v.nombre}<br>${v.tipo} · ${p.n} clientes`, { sticky: true })
         .addTo(capas[v.tipo]);
     }
     for (const g of (DATOS.grilla[suc] || [])) {
-      if (ocultos.has(g[2])) continue;
+      if (ocultos.has(g[2]) || (cubiertos && cubiertos.has(g[2]))) continue;
       const v = V[g[2]];
       L.polygon(hexagono(g[0], g[1], cfg.hex_m), { renderer: lienzo, stroke: false, fillColor: v.color,
         fillOpacity: 0.25 + 0.35 * g[3], interactive: false }).addTo(capas.grilla);
