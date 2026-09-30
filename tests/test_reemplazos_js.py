@@ -25,10 +25,11 @@ def grupo(prefijo, legajo, lat, lon, n, **kw):
     return [cli(f"{prefijo}{i}", lat, lon + i * 0.0001, legajo, **kw) for i in range(n)]
 
 
-def correr(tmp_path, clientes, ausentes, tope=None, cfg=CFG, sucursal="Rosario", check=True):
+def correr(tmp_path, clientes, ausentes, tope=None, cfg=CFG, sucursal="Rosario", check=True, cambios=None):
     p = tmp_path / "entrada.json"
     p.write_text(json.dumps(dict(clientes=clientes, cfg=cfg,
-                                 opciones=dict(sucursal=sucursal, ausentes=ausentes, tope=tope))),
+                                 opciones=dict(sucursal=sucursal, ausentes=ausentes, tope=tope),
+                                 cambios=cambios or [])),
                  encoding="utf-8")
     out = subprocess.run(["node", str(JS), str(p)], capture_output=True, text=True, encoding="utf-8")
     if not check:
@@ -190,26 +191,62 @@ def test_tope_invalido_es_error(tmp_path, tope):
     assert out.returncode != 0 and "tope inválido" in out.stderr
 
 
-ENCABEZADO = ("cliente;nombre;calle;ciudad;zona;legajo_titular;titular;tipo_titular;legajo_reemplazo;"
-              "reemplazo;tipo_reemplazo;segundo_legajo;segundo_vendedor;dist_reemplazo_m;confianza;motivo")
+ENCABEZADO = ("cliente;nombre;calle;ciudad;zona;kilos_ult12m;frec_visita;legajo_titular;titular;tipo_titular;"
+              "legajo_reemplazo;reemplazo;tipo_reemplazo;segundo_legajo;segundo_vendedor;dist_reemplazo_m;confianza;motivo")
 
 
 def test_csv_con_bom_separador_y_escapes(tmp_path):
     clientes = (grupo("X", "X", -32.950, -60.650, 3)
-                + [cli("a1", -32.951, -60.650, "A", nombre='BAR "EL; PUNTO"'),
-                   cli("a2", -32.952, -60.650, "A"),
+                + [cli("a1", -32.951, -60.650, "A", nombre='BAR "EL; PUNTO"', kilos=1234.56, frec=3),
+                   cli("a2", -32.952, -60.650, "A", kilos=-12.5),
                    cli("a3", -32.953, -60.650, "A", zona="Z2", nombre="=SUMA(1;2)")])
     csv = correr(tmp_path, clientes, ["A"], tope=1)["csv"]
     assert csv.startswith("\ufeff" + ENCABEZADO + "\r\n")
     lineas = csv[1:].split("\r\n")
     assert len(lineas) == 5 and lineas[-1] == ""           # encabezado + 3 filas + salto final
-    # Códigos como ="..." para que Excel no les borre los ceros de adelante.
-    assert lineas[1].startswith('="a1";"BAR ""EL; PUNTO""";CALLE a1;ROSARIO;="Z1";="A";VA;MINORISTA PLAZA;="X";VX;')
+    # Códigos como ="..." (Excel no les borra los ceros) y kilos con coma decimal.
+    assert lineas[1].startswith('="a1";"BAR ""EL; PUNTO""";CALLE a1;ROSARIO;="Z1";1234,6;3;="A";VA;MINORISTA PLAZA;="X";VX;')
     sin = lineas[2].split(";")
-    assert sin[0] == '="a2"' and sin[13] == "" and sin[14] == "SIN REEMPLAZO"   # distancia vacía, no "null"
-    assert sin[8] == "" and sin[11] == ""                  # sin reemplazo: legajo vacío, no =""
-    # Texto que Excel tomaría como fórmula: va con ' adelante (y sigue entre comillas si lleva ";").
+    assert sin[0] == '="a2"' and sin[5] == "-12,5"         # kilos negativos crudos, sin ' adelante
+    assert sin[15] == "" and sin[16] == "SIN REEMPLAZO"    # distancia vacía, no "null"
+    assert sin[10] == "" and sin[13] == ""                 # sin reemplazo: legajo vacío, no =""
     assert lineas[3].startswith('="a3";"\'=SUMA(1;2)";CALLE a3;')
+
+
+def test_cambio_manual_y_vuelta_al_propuesto(tmp_path):
+    base = _caso_tope()                                     # X pegado, Y a ~1,9 km; A con 3 clientes
+    r = correr(tmp_path, base, ["A"], tope=2, cambios=[{"cliente": "003", "legajo": "Y"}])
+    por = {f["cliente"]: f for f in r["filas"]}
+    f = por["003"]
+    assert (f["legajo_reemplazo"], f["reemplazo"], f["manual"]) == ("Y", "VY", True)
+    assert f["motivo"] == "cambio manual (propuesto: VX)" and f["confianza"] == "OK"
+    assert f["dist_reemplazo_m"] == next(c["dist_m"] for c in f["candidatos"] if c["legajo"] == "Y")
+    assert f["segundo_legajo"] == "Y"                        # el 2º no cambia
+    assert r["resumen"]["manuales"] == 1
+    assert {c["legajo"]: c["n"] for c in r["resumen"]["cargas"]} == {"X": 1, "Y": 2}
+    vuelta = correr(tmp_path, base, ["A"], tope=2,
+                    cambios=[{"cliente": "003", "legajo": "Y"}, {"cliente": "003", "legajo": "X"}])
+    assert vuelta == correr(tmp_path, base, ["A"], tope=2)    # volver al propuesto restaura todo
+
+
+def test_cambio_manual_puede_superar_el_tope(tmp_path):
+    r = correr(tmp_path, _caso_tope(), ["A"], tope=2, cambios=[{"cliente": "001", "legajo": "X"}])
+    x = next(c for c in r["resumen"]["cargas"] if c["legajo"] == "X")
+    assert (x["n"], x["enTope"], x["superaTope"]) == (3, True, True)
+
+
+def test_cambio_manual_a_sin_reemplazo_y_errores(tmp_path):
+    cfg = dict(CFG, k_vecinos=2)
+    clientes = (grupo("X", "X", -32.950, -60.650, 3) + grupo("Y", "Y", -32.950, -60.630, 3)
+                + [cli("a1", -32.951, -60.650, "A"), cli("a2", -32.952, -60.650, "A"), cli("a3", -32.953, -60.650, "A")])
+    r = correr(tmp_path, clientes, ["A"], tope=1, cfg=cfg, cambios=[{"cliente": "a3", "legajo": "Y"}])
+    a3 = next(f for f in r["filas"] if f["cliente"] == "a3")
+    assert a3["motivo"] == "cambio manual (propuesto: sin reemplazo)" and a3["confianza"] == "OK"
+    assert r["resumen"]["sinReemplazo"] == 0
+    for cambio, msj in [({"cliente": "a1", "legajo": "ZZ"}, "vendedor no compatible"),
+                        ({"cliente": "nadie", "legajo": "X"}, "cliente no encontrado")]:
+        out = correr(tmp_path, clientes, ["A"], tope=1, cfg=cfg, cambios=[cambio], check=False)
+        assert out.returncode != 0 and msj in out.stderr
 
 
 def test_nombre_de_archivo():

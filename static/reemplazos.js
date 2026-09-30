@@ -264,9 +264,29 @@
     return { filas, resumen: resumir(filas, tope) };
   }
 
-  const COLUMNAS_CSV = ["cliente", "nombre", "calle", "ciudad", "zona", "legajo_titular", "titular", "tipo_titular",
-    "legajo_reemplazo", "reemplazo", "tipo_reemplazo", "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m",
-    "confianza", "motivo"];
+  // Cambio manual del reemplazo de un cliente (solo entre sus candidatos compatibles). Elegir de nuevo al
+  // propuesto restaura la fila tal como la dejó el cálculo. No reasigna a nadie más.
+  function aplicarCambioManual(resultado, cliente, legajo, cfg, tope) {
+    const f = resultado.filas.find((x) => x.cliente === cliente);
+    if (!f) throw new Error(`cliente no encontrado: ${cliente}`);
+    if (legajo === f.propuesto_legajo) {
+      Object.assign(f, { legajo_reemplazo: f.propuesto_legajo, reemplazo: f.propuesto_vendedor, tipo_reemplazo: f.propuesto_tipo,
+                         dist_reemplazo_m: f.propuesto_dist, confianza: f.propuesto_confianza, motivo: f.propuesto_motivo,
+                         manual: false });
+    } else {
+      const cand = f.candidatos.find((x) => x.legajo === legajo);
+      if (!cand) throw new Error(`vendedor no compatible para ${cliente}: ${legajo}`);
+      Object.assign(f, { legajo_reemplazo: cand.legajo, reemplazo: cand.vendedor, tipo_reemplazo: cand.tipo,
+                         dist_reemplazo_m: cand.dist_m, confianza: cand.dist_m > cfg.umbral_revisar_m ? "REVISAR" : "OK",
+                         motivo: `cambio manual (propuesto: ${f.propuesto_vendedor || "sin reemplazo"})`, manual: true });
+    }
+    resultado.resumen = resumir(resultado.filas, tope);
+    return resultado;
+  }
+
+  const COLUMNAS_CSV = ["cliente", "nombre", "calle", "ciudad", "zona", "kilos_ult12m", "frec_visita",
+    "legajo_titular", "titular", "tipo_titular", "legajo_reemplazo", "reemplazo", "tipo_reemplazo",
+    "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m", "confianza", "motivo"];
 
   // Códigos (empiezan con 0: 0300005244): van como ="..." para que Excel no les borre los ceros de adelante.
   const CODIGOS = new Set(["cliente", "zona", "legajo_titular", "legajo_reemplazo", "segundo_legajo"]);
@@ -282,10 +302,23 @@
     return s === "" || s.includes('"') ? celda(v) : `="${s}"`;
   }
 
+  // Números para Excel en español: coma decimal, sin separador de miles; crudos (sin el ' antifórmula).
+  const kilosCSV = (v) => redondeo1(Number(v) || 0).toFixed(1).replace(".", ",");
+  const enteroCSV = (v) => String(Math.round(Number(v) || 0));
+
+  // Columna → celda: kilos y frecuencia van crudos con sus helpers numéricos, los códigos como ="...",
+  // el resto como texto plano (escapado si hace falta).
+  function celdaDe(f, col) {
+    if (col === "kilos_ult12m") return kilosCSV(f.kilos_12m);
+    if (col === "frec_visita") return enteroCSV(f.frec_visita);
+    if (CODIGOS.has(col)) return celdaCodigo(f[col]);
+    return celda(f[col]);
+  }
+
   // Mismo formato que asignar.py: ";" y UTF-8 con BOM, así Excel lo abre directo.
   function filasCSV(filas) {
     const lineas = [COLUMNAS_CSV.join(";")].concat(filas.map((f) =>
-      COLUMNAS_CSV.map((c) => (CODIGOS.has(c) ? celdaCodigo(f[c]) : celda(f[c]))).join(";")));
+      COLUMNAS_CSV.map((c) => celdaDe(f, c)).join(";")));
     return "\ufeff" + lineas.join("\r\n") + "\r\n";
   }
 
@@ -295,13 +328,14 @@
     return `reemplazos_${String(sucursal).replace(/[^\p{L}\p{N}]+/gu, "_")}_${dia}.csv`;
   }
 
-  const API = { calcularReemplazos, resumir, filasCSV, nombreArchivo, COLUMNAS_CSV };
+  const API = { calcularReemplazos, aplicarCambioManual, resumir, filasCSV, nombreArchivo, COLUMNAS_CSV };
   if (esNode) {
     module.exports = API;
     if (require.main === module) {
       const fs = require("fs");
       const e = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
       const r = calcularReemplazos(e.clientes, e.opciones, e.cfg);
+      for (const cb of e.cambios || []) aplicarCambioManual(r, cb.cliente, cb.legajo, e.cfg, e.opciones.tope);
       process.stdout.write(JSON.stringify(Object.assign(r, { csv: filasCSV(r.filas) })));
     }
   } else {
