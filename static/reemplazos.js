@@ -13,13 +13,108 @@
     return (a.d - b.d) || cmpStr(a.c.legajo, b.c.legajo) || cmpStr(a.c.zona, b.c.zona);
   }
 
-  function rankingDe(c, pool, cfg) {
-    const pares = pool.map((p) => ({ c: p, d: haversineM(c.lat, c.lon, p.lat, p.lon) })).sort(cmpPar);
-    const dmin = new Map();
-    for (const { c: p, d } of pares) if (!dmin.has(p.legajo)) dmin.set(p.legajo, d);
-    const k = Math.min(cfg.k_vecinos, pares.length);
+  const rad = (d) => (d * Math.PI) / 180;
+  // Márgenes de las cuentas aproximadas: cubren de sobra su error de redondeo (y los empates en metros).
+  const holgura = (a) => a * (1 + 1e-9) + 1e-18;
+  const piso = (a) => a * (1 - 1e-9) - 1e-18;
+  const CELDA_GRADOS = 0.05;   // ~5 km
+
+  // El pool en arreglos planos, agrupado en celdas por legajo (una vez por cálculo), con senos y cosenos de
+  // media latitud y media longitud ya calculados: la pasada por cliente no llama a funciones trigonométricas
+  // por punto ni crea objetos, y salta las celdas que no pueden aportar.
+  function prepararPool(pool) {
+    const legajos = [...new Set(pool.map((p) => p.legajo))];
+    const idx = new Map(legajos.map((l, i) => [l, i]));
+    const grupos = new Map();
+    for (const p of pool) {
+      const clave = `${p.legajo}|${Math.floor(p.lat / CELDA_GRADOS)}|${Math.floor(p.lon / CELDA_GRADOS)}`;
+      if (!grupos.has(clave)) grupos.set(clave, []);
+      grupos.get(clave).push(p);
+    }
+    const orden = [].concat(...grupos.values());
+    const n = orden.length, leg = new Int32Array(n), cos = new Float64Array(n);
+    const sLat = new Float64Array(n), cLat = new Float64Array(n), sLon = new Float64Array(n), cLon = new Float64Array(n);
+    orden.forEach((p, i) => {
+      leg[i] = idx.get(p.legajo); cos[i] = Math.cos(rad(p.lat));
+      sLat[i] = Math.sin(rad(p.lat) / 2); cLat[i] = Math.cos(rad(p.lat) / 2);
+      sLon[i] = Math.sin(rad(p.lon) / 2); cLon[i] = Math.cos(rad(p.lon) / 2);
+    });
+    // Celdas: rango [ini, fin) en el pool, legajo, rectángulo y menor coseno de latitud.
+    const nc = grupos.size, ini = new Int32Array(nc + 1), cLeg = new Int32Array(nc);
+    const latMin = new Float64Array(nc).fill(Infinity), latMax = new Float64Array(nc).fill(-Infinity);
+    const lonMin = new Float64Array(nc).fill(Infinity), lonMax = new Float64Array(nc).fill(-Infinity);
+    const cosMin = new Float64Array(nc).fill(Infinity);
+    let j = 0;
+    for (const g of grupos.values()) {
+      ini[j + 1] = ini[j] + g.length; cLeg[j] = leg[ini[j]];
+      for (let i = ini[j]; i < ini[j + 1]; i++) {
+        const p = orden[i];
+        latMin[j] = Math.min(latMin[j], p.lat); latMax[j] = Math.max(latMax[j], p.lat);
+        lonMin[j] = Math.min(lonMin[j], p.lon); lonMax[j] = Math.max(lonMax[j], p.lon); cosMin[j] = Math.min(cosMin[j], cos[i]);
+      }
+      j++;
+    }
+    return { pool: orden, legajos, leg, cos, sLat, cLat, sLon, cLon,
+             celdas: { n: nc, ini, leg: cLeg, latMin, latMax, lonMin, lonMax, cosMin } };
+  }
+
+  // Sin ordenar el pool entero por distancia: distancia mínima por legajo y los k pares más cercanos, en el
+  // mismo orden que daría ordenar todo con cmpPar. Se filtra con "a", el término de haversine, calculado
+  // barato con sen(x − y) = sen x·cos y − cos x·sen y; los metros salen siempre de haversineM, y solo para
+  // los puntos que, con margen, pueden mejorar el mínimo de su legajo o entrar entre los k; y se salta la
+  // celda entera cuando, por su rectángulo, ninguno de sus puntos podría.
+  function rankingDe(c, pp, cfg) {
+    const { pool, legajos, leg, cos, sLat, cLat, sLon, cLon, celdas } = pp;
+    const k = Math.min(cfg.k_vecinos, pool.length);
+    const umbral = new Float64Array(legajos.length).fill(Infinity);   // holgura del menor "a" visto por legajo
+    const dm = new Float64Array(legajos.length).fill(Infinity);
+    const cerca = [];
+    let aTope = Infinity;   // con los k completos: más allá de este "a" nadie entra
+    const cosC = Math.cos(rad(c.lat));
+    const sLatC = Math.sin(rad(c.lat) / 2), cLatC = Math.cos(rad(c.lat) / 2);
+    const sLonC = Math.sin(rad(c.lon) / 2), cLonC = Math.cos(rad(c.lon) / 2);
+    // Cota inferior de "a" para cada celda por su rectángulo (sen t >= t − t³/6, sin llamar a Math.sin).
+    const { n: nc, ini, leg: cLeg, latMin, latMax, lonMin, lonMax, cosMin } = celdas;
+    const cota = new Float64Array(nc), primera = new Int32Array(legajos.length).fill(-1);
+    for (let j = 0; j < nc; j++) {
+      const gLat = c.lat < latMin[j] ? latMin[j] - c.lat : c.lat > latMax[j] ? c.lat - latMax[j] : 0;
+      const gLon = c.lon < lonMin[j] ? lonMin[j] - c.lon : c.lon > lonMax[j] ? c.lon - lonMax[j] : 0;
+      const tx = rad(gLat) / 2, ty = rad(gLon) / 2;
+      const x = Math.max(0, tx - (tx * tx * tx) / 6), y = Math.max(0, ty - (ty * ty * ty) / 6);
+      cota[j] = piso(x * x + cosC * cosMin[j] * y * y);
+      const l = cLeg[j];
+      if (primera[l] < 0 || cota[j] < cota[primera[l]]) primera[l] = j;
+    }
+    const visitar = (j) => {
+      for (let i = ini[j]; i < ini[j + 1]; i++) {
+        const x = sLat[i] * cLatC - cLat[i] * sLatC, y = sLon[i] * cLonC - cLon[i] * sLonC;
+        const a = x * x + cosC * cos[i] * y * y;
+        const l = leg[i];
+        if (a > umbral[l] && a > aTope) continue;
+        if (a <= umbral[l]) { const u = holgura(a); if (u < umbral[l]) umbral[l] = u; }
+        const p = pool[i], d = haversineM(c.lat, c.lon, p.lat, p.lon);
+        if (d < dm[l]) dm[l] = d;
+        if (k === 0 || a > aTope) continue;
+        const par = { c: p, d, a };
+        if (cerca.length === k && cmpPar(par, cerca[k - 1]) >= 0) continue;
+        let b = 0, t = cerca.length;   // búsqueda binaria: se inserta después de los iguales
+        while (b < t) { const m = (b + t) >> 1; if (cmpPar(cerca[m], par) <= 0) b = m + 1; else t = m; }
+        cerca.splice(b, 0, par);
+        if (cerca.length > k) cerca.pop();
+        if (cerca.length === k) aTope = holgura(cerca[k - 1].a);
+      }
+    };
+    // Primero la celda más cercana de cada legajo (deja umbrales y "aTope" ajustados); después el resto,
+    // salteando las que por su cota no pueden mejorar ni el mínimo de su legajo ni los k.
+    for (const j of primera) visitar(j);
+    for (let j = 0; j < nc; j++) {
+      const l = cLeg[j];
+      if (primera[l] === j || (cota[j] > umbral[l] && cota[j] > aTope)) continue;
+      visitar(j);
+    }
+    const dmin = new Map(legajos.map((l, j) => [l, dm[j]]));
     const puntaje = new Map(), votos = new Map();
-    for (const { c: p, d } of pares.slice(0, k)) {
+    for (const { c: p, d } of cerca) {
       puntaje.set(p.legajo, (puntaje.get(p.legajo) || 0) + 1 / (d + cfg.suavizado_m));
       votos.set(p.legajo, (votos.get(p.legajo) || 0) + 1);
     }
@@ -43,7 +138,8 @@
     const info = new Map();
     for (const c of pool) if (!info.has(c.legajo)) info.set(c.legajo, { vendedor: c.vendedor, tipo: c.tipo });
 
-    const casos = deSuc.filter((c) => aus.has(c.legajo)).map((c) => rankingDe(c, pool, cfg));
+    const pp = prepararPool(pool);
+    const casos = deSuc.filter((c) => aus.has(c.legajo)).map((c) => rankingDe(c, pp, cfg));
     // Primero los casos más claros: los más pegados a su primer candidato.
     const primera = (x) => (x.ranking.length ? x.dmin.get(x.ranking[0]) : Infinity);
     casos.sort((x, y) => {

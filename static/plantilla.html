@@ -261,12 +261,23 @@ const DATOS = __DATOS__;
   document.getElementById("r-calcular").addEventListener("click", () => {
     const tope = leerTope();
     if (tope === undefined || !ausentes.size) return;
-    const r = GDT_REEMPLAZOS.calcularReemplazos(todos, { sucursal: sucursalActual, ausentes: [...ausentes], tope }, cfg);
-    reemp = Object.assign(r, { sucursal: sucursalActual, ausentes: new Set(ausentes) });
-    resaltado = null;
-    resumenReemplazos();
-    document.getElementById("r-descargar").disabled = false;
-    dibujar(sucursalActual, false);
+    const boton = document.getElementById("r-calcular"), suc = sucursalActual, lista = [...ausentes];
+    boton.textContent = "Calculando…";
+    boton.disabled = true;
+    // setTimeout: deja que el navegador pinte "Calculando…" antes de la cuenta.
+    setTimeout(() => {
+      try {
+        const r = GDT_REEMPLAZOS.calcularReemplazos(todos, { sucursal: suc, ausentes: lista, tope }, cfg);
+        reemp = Object.assign(r, { sucursal: suc, ausentes: new Set(lista) });
+        resaltado = null;
+        resumenReemplazos();
+        document.getElementById("r-descargar").disabled = false;
+        dibujar(sucursalActual, false);
+      } finally {
+        boton.textContent = "Calcular";
+        boton.disabled = ausentes.size === 0;
+      }
+    }, 0);
   });
   document.getElementById("r-descargar").addEventListener("click", () => {
     if (!reemp) return;
