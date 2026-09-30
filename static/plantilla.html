@@ -94,11 +94,11 @@ const DATOS = __DATOS__;
   const asignador = GDT.crearAsignador(todos, cfg);
 
   const mapa = L.map("mapa", { preferCanvas: true }).setView([-34.0, -61.0], 5);
-  // CARTO y no tile.openstreetmap.org: OSM exige un Referer y un HTML abierto con doble clic
-  // (file://) no lo manda, así que sus mosaicos vuelven con 403 "Access blocked".
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd", maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>' }).addTo(mapa);
+  // Esri y no OpenStreetMap ni CARTO: OSM corta con 403 los HTML abiertos con doble clic (file://,
+  // sin Referer) y CARTO ahora devuelve mosaicos "API KEY REQUIRED". Esri sirve sin clave ni Referer.
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19,
+    attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, NGA, EPA, USDA, NPS" }).addTo(mapa);
   const lienzo = L.canvas({ padding: 0.5 });
 
   const capas = { clientes: L.layerGroup(), grilla: L.layerGroup(), "MINORISTA PLAZA": L.layerGroup(),
