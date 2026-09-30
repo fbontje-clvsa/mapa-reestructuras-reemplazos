@@ -94,3 +94,6 @@ def test_plantilla_tiene_la_seccion_de_reemplazos():
     for id_ in ["reemp", "r-buscar", "r-lista", "r-tope", "r-calcular", "r-descargar", "r-resumen"]:
         assert f'id="{id_}"' in plantilla
     assert "GDT_REEMPLAZOS.calcularReemplazos" in plantilla and "GDT_REEMPLAZOS.filasCSV" in plantilla
+    assert "GDT_REEMPLAZOS.aplicarCambioManual" in plantilla and "bubblingMouseEvents: false" in plantilla
+    assert "cambios manuales" in plantilla and "kg/12m" in plantilla
+    assert "GDT_PRUEBAS" in plantilla

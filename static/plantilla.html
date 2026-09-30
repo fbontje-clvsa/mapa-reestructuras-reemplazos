@@ -89,7 +89,8 @@ const DATOS = __DATOS__;
   for (const suc in DATOS.clientes) for (const c of DATOS.clientes[suc]) {
     const v = V[c[2]];
     todos.push({ lat: c[0], lon: c[1], legajo: c[2], vendedor: v.nombre, tipo: v.tipo, zona: c[3], sucursal: suc,
-                 ciudad: c[6] || "", nombre: c[5] || "", cliente: c[7] || "", calle: c[8] || "" });
+                 ciudad: c[6] || "", nombre: c[5] || "", cliente: c[7] || "", calle: c[8] || "",
+                 kilos_12m: c[9] || 0, frec_visita: c[10] || 0 });
   }
   const asignador = GDT.crearAsignador(todos, cfg);
 
@@ -106,8 +107,12 @@ const DATOS = __DATOS__;
   const ocultos = new Set();   // legajos apagados desde la leyenda
   let sucursalActual = null;
   const ausentes = new Set();   // legajos marcados como ausentes en la sección Reemplazos
-  let reemp = null;             // cálculo vigente: { filas, resumen, sucursal, ausentes }
+  let reemp = null;             // cálculo vigente: { filas, resumen, sucursal, ausentes, tope }
   let resaltado = null;         // legajo de reemplazo resaltado desde el resumen
+  let reabrir = null;           // cliente cuyo popup se reabre después de redibujar (cambio manual)
+  let generacion = 0;           // sube con cada invalidación: un cálculo en vuelo de antes se descarta
+  const fmtKg = (x) => Math.round(x).toLocaleString("es-AR");
+  let topePrevio = "";          // texto previo del tope, para revertirlo si se cancela la confirmación
 
   const sel = document.getElementById("sucursal");
   for (const s of DATOS.sucursales) sel.add(new Option(s, s));
@@ -159,21 +164,52 @@ const DATOS = __DATOS__;
   }
 
   const BORDE = { OK: "#111827", REVISAR: "#d97706", "SIN REEMPLAZO": "#6b7280" };
+  const marcadores = new Map();   // cliente -> marcador del último dibujado, para reabrir su popup y para pruebas
+  function detalleFila(f) {
+    const dist = f.dist_reemplazo_m == null ? "" : ` · a ${f.dist_reemplazo_m} m de su cliente más cercano`;
+    return `<b>${f.nombre}</b><br>${f.titular} → <b>${f.reemplazo || "sin reemplazo"}</b> ` +
+      `<span class="tag ${f.confianza === "SIN REEMPLAZO" ? "SIN" : f.confianza}">${f.confianza}</span>` +
+      `<br>${fmtKg(f.kilos_12m)} kg/12m · frec. visita ${f.frec_visita}` +
+      (f.segundo_vendedor ? `<br>2º: ${f.segundo_vendedor}` : "") + `<br>${f.motivo}${dist}`;
+  }
+  function popupFila(f) {
+    const div = document.createElement("div");
+    div.className = "popup";
+    div.innerHTML = detalleFila(f) + '<label style="display:block;margin-top:6px;font-weight:600">Reemplazo</label>';
+    const sel = document.createElement("select");
+    sel.style.width = "100%";
+    if (!f.propuesto_legajo) sel.add(new Option("— sin reemplazo —", ""));
+    for (const c of f.candidatos) sel.add(new Option(`${c.vendedor} · ${c.tipo.replace("MINORISTA ", "")} · ${c.dist_m} m`, c.legajo));
+    sel.value = f.legajo_reemplazo;
+    sel.onchange = () => cambiarManual(f.cliente, sel.value);
+    div.appendChild(sel);
+    return div;
+  }
   function dibujarReemplazos(bounds) {
+    marcadores.clear();
     for (const f of reemp.filas) {
       if (resaltado && f.legajo_reemplazo !== resaltado) continue;
       const v = V[f.legajo_reemplazo];
-      const relleno = v ? v.color : "#9ca3af";
       bounds.extend([f.lat, f.lon]);
-      const dist = f.dist_reemplazo_m == null ? "" : ` · a ${f.dist_reemplazo_m} m de su cliente más cercano`;
-      L.circleMarker([f.lat, f.lon], { renderer: lienzo, radius: 5, color: BORDE[f.confianza], weight: 2.5,
-        fillColor: relleno, fillOpacity: 0.95 })
-        .bindTooltip(`<b>${f.nombre}</b><br>${f.titular} → <b>${f.reemplazo || "sin reemplazo"}</b> ` +
-          `<span class="tag ${f.confianza === "SIN REEMPLAZO" ? "SIN" : f.confianza}">${f.confianza}</span>` +
-          (f.segundo_vendedor ? `<br>2º: ${f.segundo_vendedor}` : "") + `<br>${f.motivo}${dist}`)
+      // bubblingMouseEvents: false -> el clic abre el popup y no dispara el simulador de cliente nuevo.
+      const m = L.circleMarker([f.lat, f.lon], { renderer: lienzo, radius: 5, color: BORDE[f.confianza], weight: f.manual ? 3.5 : 2.5,
+        fillColor: v ? v.color : "#9ca3af", fillOpacity: 0.95, bubblingMouseEvents: false })
+        .bindTooltip(() => detalleFila(f))
+        .bindPopup(() => popupFila(f), { maxWidth: 360 })
         .addTo(capas.clientes);
+      marcadores.set(f.cliente, m);
+      if (reabrir === f.cliente) { m.openPopup(); reabrir = null; }
     }
   }
+  function cambiarManual(cliente, legajo) {
+    GDT_REEMPLAZOS.aplicarCambioManual(reemp, cliente, legajo, cfg, reemp.tope);
+    reabrir = cliente;
+    resumenReemplazos();
+    dibujar(sucursalActual, false);
+  }
+
+  // Gancho para la verificación automática en navegador (no lo usa la interfaz).
+  window.GDT_PRUEBAS = { reemp: () => reemp, abrirPopup: (cliente) => { const m = marcadores.get(cliente); if (m) m.openPopup(); return !!m; } };
 
   function leyenda(suc) {
     const cont = document.getElementById("leyenda");
@@ -206,7 +242,7 @@ const DATOS = __DATOS__;
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = ausentes.has(l);
-      cb.onchange = () => { cb.checked ? ausentes.add(l) : ausentes.delete(l); invalidar(); };
+      cb.onchange = () => { if (!puedeDescartar()) { cb.checked = !cb.checked; return; } cb.checked ? ausentes.add(l) : ausentes.delete(l); invalidar(); };
       const nota = document.createElement("small");
       nota.textContent = `${V[l].tipo.replace("MINORISTA ", "")} · ${cuenta[l]}`;
       lab.append(cb, V[l].nombre, nota);
@@ -214,8 +250,15 @@ const DATOS = __DATOS__;
     }
   }
 
+  // Con cambios manuales vigentes, descartar el cálculo pide confirmación (false = el usuario se arrepintió).
+  function puedeDescartar() {
+    const n = reemp ? reemp.resumen.manuales : 0;
+    return !n || confirm(`Hay ${n} cambios manuales. Si seguís se descartan. ¿Continuar?`);
+  }
+
   // Cualquier cambio de sucursal, ausentes o tope borra el cálculo: nunca queda en pantalla un resultado viejo.
   function invalidar() {
+    generacion++;
     const habia = reemp !== null;
     reemp = null;
     resaltado = null;
@@ -238,37 +281,43 @@ const DATOS = __DATOS__;
   function resumenReemplazos() {
     const cont = document.getElementById("r-resumen");
     const { resumen } = reemp;
-    cont.innerHTML = `<b>${reemp.filas.length} clientes a cubrir</b> <small>(clic para resaltar)</small>`;
+    const t = resumen.total;
+    cont.innerHTML = `<b>Cartera a cubrir: ${t.n} clientes · ${fmtKg(t.kilos)} kg/12m · ${t.visitas} visitas</b> ` +
+      "<small>(clic para resaltar; clic en un cliente para cambiar su reemplazo)</small>";
     for (const c of resumen.cargas) {
       const d = document.createElement("div");
       d.className = "v";
       d.style.fontWeight = resaltado === c.legajo ? "700" : "400";
+      const tope = c.superaTope ? ` (supera tope ${reemp.tope})` : c.enTope ? " (tope)" : "";
       d.innerHTML = `<span class="sw" style="background:${V[c.legajo].color}"></span>${c.vendedor}` +
-        `<small>+${c.n}${c.enTope ? " (tope)" : ""}</small>`;
+        `<small>+${c.n} · +${fmtKg(c.kilos)} kg · +${c.visitas} visitas${tope}</small>`;
       d.onclick = () => { resaltado = resaltado === c.legajo ? null : c.legajo; resumenReemplazos(); dibujar(sucursalActual, false); };
       cont.appendChild(d);
     }
     const sinCoord = DATOS.sin_coord || {};
     const pie = document.createElement("div");
     pie.innerHTML = `REVISAR: <b>${resumen.revisar}</b> · SIN REEMPLAZO: <b>${resumen.sinReemplazo}</b>` +
+      (resumen.manuales ? ` · Cambios manuales: <b>${resumen.manuales}</b>` : "") +
       [...reemp.ausentes].filter((l) => sinCoord[l])
         .map((l) => `<br>${V[l].nombre}: ${sinCoord[l]} clientes sin coordenadas: reasignar a mano`).join("");
     cont.appendChild(pie);
   }
 
   document.getElementById("r-buscar").addEventListener("input", () => listaReemplazos(sucursalActual));
-  document.getElementById("r-tope").addEventListener("input", () => { leerTope(); invalidar(); });
+  document.getElementById("r-tope").addEventListener("input", (e) => { if (!puedeDescartar()) { e.target.value = topePrevio; return; } topePrevio = e.target.value; leerTope(); invalidar(); });
   document.getElementById("r-calcular").addEventListener("click", () => {
     const tope = leerTope();
     if (tope === undefined || !ausentes.size) return;
     const boton = document.getElementById("r-calcular"), suc = sucursalActual, lista = [...ausentes];
+    const gen = generacion;
     boton.textContent = "Calculando…";
     boton.disabled = true;
     // setTimeout: deja que el navegador pinte "Calculando…" antes de la cuenta.
     setTimeout(() => {
       try {
+        if (gen !== generacion) return;   // se invalidó (sucursal/ausentes/tope) mientras calculaba: se descarta
         const r = GDT_REEMPLAZOS.calcularReemplazos(todos, { sucursal: suc, ausentes: lista, tope }, cfg);
-        reemp = Object.assign(r, { sucursal: suc, ausentes: new Set(lista) });
+        reemp = Object.assign(r, { sucursal: suc, ausentes: new Set(lista), tope });
         resaltado = null;
         resumenReemplazos();
         document.getElementById("r-descargar").disabled = false;
@@ -307,7 +356,7 @@ const DATOS = __DATOS__;
     }
   }
   for (const k in capas) document.getElementById("c-" + k).addEventListener("change", sincronizarCapas);
-  sel.addEventListener("change", () => cambiarSucursal(sel.value));
+  sel.addEventListener("change", () => { if (!puedeDescartar()) { sel.value = sucursalActual; return; } cambiarSucursal(sel.value); });
 
   let marcador = null;
   mapa.on("click", (e) => {
