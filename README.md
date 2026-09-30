@@ -16,7 +16,7 @@ No hace falta saber programar: alcanza con tener Python instalado y correr los c
   ```
 
 - `base_clientes.csv` y `zonas_vendedores.csv` en esta carpeta (base de clientes y padrón de vendedores; nunca se modifican, solo se leen).
-- Internet para abrir el mapa: `mapa.html` descarga la librería Leaflet de `cdnjs.cloudflare.com` y las calles de fondo de OpenStreetMap. Sin conexión el mapa avisa que no pudo cargarse. Los datos de clientes y vendedores viajan dentro del archivo y nunca salen de tu computadora.
+- Internet para abrir el mapa: `mapa.html` descarga la librería Leaflet de `cdnjs.cloudflare.com` y las calles de fondo (datos de OpenStreetMap servidos por CARTO: los servidores propios de OpenStreetMap bloquean los mapas abiertos con doble clic). Sin conexión el mapa avisa que no pudo cargarse. Los datos de clientes y vendedores viajan dentro del archivo y nunca salen de tu computadora.
 - Node solo para el test de paridad entre Python y JavaScript (`python -m pytest -q`); no hace falta para usar la herramienta.
 
 ## Cómo regenerar el mapa
