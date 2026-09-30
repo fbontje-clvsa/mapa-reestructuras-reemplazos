@@ -1,7 +1,12 @@
 import itertools
 import json
 import math
+import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from gdt.asignador import Asignador
 from gdt.mapa import armar_datos, color_para, renderizar
@@ -66,3 +71,19 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     assert "No se pudo cargar el mapa: hace falta conexión a internet" in html   # aviso sin Leaflet
     embebido = json.loads(linea, parse_constant=_sin_literales)  # estricto: sin NaN/Infinity
     assert embebido["clientes"]["Rosario"][1][5] == "BAR </script> S.A."
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="requiere node")
+def test_script_de_la_plantilla_es_js_valido(tmp_path):
+    """Chequeo de sintaxis del script principal (el último <script>) sin abrir un navegador."""
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    bloques = re.findall(r"<script>(.*?)</script>", plantilla, flags=re.S)
+    (tmp_path / "principal.js").write_text(bloques[-1], encoding="utf-8")
+    subprocess.run(["node", "--check", str(tmp_path / "principal.js")], check=True)
+
+
+def test_plantilla_tiene_la_seccion_de_reemplazos():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for id_ in ["reemp", "r-buscar", "r-lista", "r-tope", "r-calcular", "r-descargar", "r-resumen"]:
+        assert f'id="{id_}"' in plantilla
+    assert "GDT_REEMPLAZOS.calcularReemplazos" in plantilla and "GDT_REEMPLAZOS.filasCSV" in plantilla
