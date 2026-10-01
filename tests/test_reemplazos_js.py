@@ -64,6 +64,16 @@ def test_minorista_nunca_es_reemplazado_por_horeca(tmp_path):
     assert all([c["legajo"] for c in f["candidatos"]] == ["P"] for f in filas)   # el HORECA ni aparece
 
 
+def test_candidatos_de_minorista_ordenados_por_distancia_sin_horeca(tmp_path):
+    clientes = (grupo("A", "A", -32.950, -60.650, 2)
+                + grupo("H", "H", -32.9501, -60.650, 3, tipo="HORECA")       # el más cercano, pero HORECA
+                + grupo("B", "B", -32.950, -60.640, 3)                       # minorista, ~900 m
+                + grupo("C", "C", -32.950, -60.620, 3))                     # minorista, ~2700 m
+    f = correr(tmp_path, clientes, ["A"])["filas"][0]
+    assert [c["legajo"] for c in f["candidatos"]] == ["B", "C"]   # ordenados por dist_m ascendente
+    assert all(c["tipo"] != "HORECA" for c in f["candidatos"])    # el HORECA, aunque más cercano, no aparece
+
+
 def _caso_tope():
     # X pegado a los clientes de A, Y a ~1,9 km. El cliente más lejano de X tiene el código más chico:
     # si el reparto fuera por código (y no por distancia) se quedaría con el cupo.

@@ -185,6 +185,9 @@
                      esTitularHoreca: c.tipo === TIPO_HORECA, ciudad: c.ciudad || "", horeca: [], cuentaHor: new Map() };
       const deCiudad = caso.esTitularHoreca && caso.ciudad ? horPorCiudad.get(caso.ciudad) || [] : [];
       if (deCiudad.length) {
+        // k_vecinos: 0 hace que rankingDe no arme el top-k (aTope queda en Infinity) y solo calcule, por
+        // fuerza bruta, la distancia mínima a cada vendedor HORECA de toda la sucursal (dHor). A los tamaños
+        // actuales no pesa: ≤51 ms en Buenos Aires, la sucursal con más HORECA.
         const dHor = rankingDe(c, ppHor, Object.assign({}, cfg, { k_vecinos: 0 })).dmin;   // más cercano en todo Phor
         const puntaje = new Map(), dCiu = new Map();
         for (const p of deCiudad) {
