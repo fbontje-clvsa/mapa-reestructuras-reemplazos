@@ -188,7 +188,9 @@ const DATOS = __DATOS__;
   function dibujarReemplazos(bounds) {
     marcadores.clear();
     for (const f of reemp.filas) {
-      if (resaltado && f.legajo_reemplazo !== resaltado) continue;
+      // El cliente a reabrir nunca se oculta por el resaltado: si un cambio manual lo saca
+      // del vendedor resaltado, su marcador sigue visible y el popup se reabre igual (B.5.5).
+      if (resaltado && f.legajo_reemplazo !== resaltado && reabrir !== f.cliente) continue;
       const v = V[f.legajo_reemplazo];
       bounds.extend([f.lat, f.lon]);
       // bubblingMouseEvents: false -> el clic abre el popup y no dispara el simulador de cliente nuevo.
@@ -198,8 +200,9 @@ const DATOS = __DATOS__;
         .bindPopup(() => popupFila(f), { maxWidth: 360 })
         .addTo(capas.clientes);
       marcadores.set(f.cliente, m);
-      if (reabrir === f.cliente) { m.openPopup(); reabrir = null; }
+      if (reabrir === f.cliente) m.openPopup();
     }
+    reabrir = null;
   }
   function cambiarManual(cliente, legajo) {
     GDT_REEMPLAZOS.aplicarCambioManual(reemp, cliente, legajo, cfg, reemp.tope);
@@ -262,6 +265,7 @@ const DATOS = __DATOS__;
     const habia = reemp !== null;
     reemp = null;
     resaltado = null;
+    marcadores.clear();
     document.getElementById("r-descargar").disabled = true;
     document.getElementById("r-calcular").disabled = ausentes.size === 0;
     document.getElementById("r-resumen").innerHTML = "";
