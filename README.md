@@ -49,7 +49,7 @@ En el panel del mapa, abrí **Reemplazos (vacaciones / licencias)**:
 
 1. Elegí la sucursal y marcá uno o más **vendedores ausentes** (el buscador filtra por nombre o legajo).
 2. Si querés, cargá un **tope de clientes extra por reemplazo** (vacío = sin tope).
-3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. El resumen muestra, por reemplazante, cuántos clientes extra recibe, cuántos kilos de los últimos 12 meses y cuántas visitas suma ("+n · +kilos kg · +visitas"), más arriba la cartera total a cubrir; tocar un reemplazante resalta solo esos clientes. Pasando el mouse por un cliente (o tocándolo) el tooltip/popup muestra también sus kilos de los últimos 12 meses y su frecuencia de visita.
+3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. El resumen muestra, por reemplazante, cuántos clientes extra recibe, cuántos kilos de los últimos 12 meses y cuántas visitas suma ("+n · +kilos kg · +visitas"), más arriba la cartera total a cubrir; tocar un reemplazante resalta solo esos clientes. Pasando el mouse por un cliente (o tocándolo) el tooltip/popup muestra también sus kilos de los últimos 12 meses y su frecuencia de visita. "Visitas" es la suma de la frecuencia de visita de los clientes, tal como viene en la base (sin asumir unidad).
 4. Tocá **Descargar CSV** para bajar `reemplazos_<sucursal>_<fecha>.csv` (separado por `;`, se abre directo en Excel).
 
 Cambiar la sucursal, los ausentes o el tope borra el cálculo; hay que volver a tocar **Calcular** (si hay cambios manuales vigentes, primero pide confirmación porque se pierden).
@@ -163,7 +163,7 @@ Después de cambiar cualquiera de estos valores hay que volver a correr `generar
 python -m pytest -q
 ```
 
-Corre 45 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, y paridad entre la lógica en Python y en JavaScript del popup. El test de paridad JS necesita tener Node instalado; sin Node ese test se salta o falla, sin afectar al resto.
+Corre 74 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, la regla de reemplazos, y paridad entre la lógica en Python y en JavaScript del popup. Los tests de reemplazos y de paridad JS necesitan tener Node instalado; sin Node esos tests se saltan o fallan, sin afectar al resto.
 
 ## Limitaciones
 
