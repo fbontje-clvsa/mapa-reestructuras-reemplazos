@@ -170,7 +170,8 @@ const DATOS = __DATOS__;
     return `<b>${f.nombre}</b><br>${f.titular} → <b>${f.reemplazo || "sin reemplazo"}</b> ` +
       `<span class="tag ${f.confianza === "SIN REEMPLAZO" ? "SIN" : f.confianza}">${f.confianza}</span>` +
       `<br>${fmtKg(f.kilos_12m)} kg/12m · frec. visita ${f.frec_visita}` +
-      (f.segundo_vendedor ? `<br>2º: ${f.segundo_vendedor}` : "") + `<br>${f.motivo}${dist}`;
+      (f.segundo_vendedor && f.segundo_legajo !== f.legajo_reemplazo ? `<br>2º: ${f.segundo_vendedor}` : "") +
+      `<br>${f.motivo}${dist}`;
   }
   function popupFila(f) {
     const div = document.createElement("div");
@@ -207,6 +208,8 @@ const DATOS = __DATOS__;
   function cambiarManual(cliente, legajo) {
     GDT_REEMPLAZOS.aplicarCambioManual(reemp, cliente, legajo, cfg, reemp.tope);
     reabrir = cliente;
+    // Un cambio manual puede dejar sin clientes al reemplazante resaltado: evita un resaltado que ya no existe.
+    if (resaltado && !reemp.resumen.cargas.some((c) => c.legajo === resaltado)) resaltado = null;
     resumenReemplazos();
     dibujar(sucursalActual, false);
   }
@@ -310,6 +313,7 @@ const DATOS = __DATOS__;
   document.getElementById("r-buscar").addEventListener("input", () => listaReemplazos(sucursalActual));
   document.getElementById("r-tope").addEventListener("input", (e) => { if (!puedeDescartar()) { e.target.value = topePrevio; return; } topePrevio = e.target.value; leerTope(); invalidar(); });
   document.getElementById("r-calcular").addEventListener("click", () => {
+    if (!puedeDescartar()) return;   // con cambios manuales vigentes, recalcular los descarta: pide confirmar
     const tope = leerTope();
     if (tope === undefined || !ausentes.size) return;
     const boton = document.getElementById("r-calcular"), suc = sucursalActual, lista = [...ausentes];

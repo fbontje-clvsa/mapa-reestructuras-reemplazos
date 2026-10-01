@@ -97,3 +97,6 @@ def test_plantilla_tiene_la_seccion_de_reemplazos():
     assert "GDT_REEMPLAZOS.aplicarCambioManual" in plantilla and "bubblingMouseEvents: false" in plantilla
     assert "cambios manuales" in plantilla and "kg/12m" in plantilla
     assert "GDT_PRUEBAS" in plantilla
+    inicio = plantilla.index('getElementById("r-calcular").addEventListener')
+    fin = plantilla.index("leerTope()", inicio)
+    assert "puedeDescartar()" in plantilla[inicio:fin]   # Calcular con cambios manuales pendientes pide confirmar
