@@ -91,9 +91,11 @@ def test_tope_desborda_al_segundo_por_orden_de_cercania(tmp_path):
     assert por["001"]["motivo"] == "VX completo (tope 2); 2º candidato; 5 de 10 clientes cercanos son de este vendedor"
     assert r["resumen"] == {
         "cargas": [dict(legajo="X", vendedor="VX", tipo="MINORISTA PLAZA", n=2, kilos=0, visitas=0,
-                        enTope=True, superaTope=False),
+                        enTope=True, superaTope=False, propio=dict(n=5, kilos=0, visitas=0),
+                        queda=dict(n=7, kilos=0, visitas=0), pct_kilos=None),
                    dict(legajo="Y", vendedor="VY", tipo="MINORISTA PLAZA", n=1, kilos=0, visitas=0,
-                        enTope=False, superaTope=False)],
+                        enTope=False, superaTope=False, propio=dict(n=5, kilos=0, visitas=0),
+                        queda=dict(n=6, kilos=0, visitas=0), pct_kilos=None)],
         "revisar": 0, "sinReemplazo": 0, "manuales": 0, "total": dict(n=3, kilos=0, visitas=0)}
     sin_tope = correr(tmp_path, _caso_tope(), ["A"])
     assert {f["legajo_reemplazo"] for f in sin_tope["filas"]} == {"X"}
@@ -290,3 +292,25 @@ def test_humo_con_datos_reales(tmp_path):
             assert (f["legajo_reemplazo"], f["ciudad"]) in horeca_ciudad
     assert r["resumen"]["total"]["n"] == len(r["filas"])
     assert r["csv"].count("\r\n") == len(r["filas"]) + 1
+
+
+def test_resumen_trae_cartera_propia_y_como_queda_cada_reemplazante(tmp_path):
+    """Por reemplazante: su cartera de hoy en la sucursal (solo la suya), lo que recibe y cómo queda."""
+    clientes = (grupo("X", "X", -32.950, -60.650, 3, kilos=100.0, frec=2)         # X: 3 cl, 300 kg, 6 visitas
+                + grupo("X", "X", -32.950, -60.650, 1, suc="Otra", kilos=999.0)   # misma clave, otra sucursal
+                + [cli("a1", -32.951, -60.650, "A", kilos=50.0, frec=1),
+                   cli("a2", -32.952, -60.650, "A", kilos=25.5, frec=1)])
+    r = correr(tmp_path, clientes, ["A"])
+    x = r["resumen"]["cargas"][0]
+    assert x["propio"] == dict(n=3, kilos=300.0, visitas=6)
+    assert (x["n"], x["kilos"], x["visitas"]) == (2, 75.5, 2)
+    assert x["queda"] == dict(n=5, kilos=375.5, visitas=8)
+    assert x["pct_kilos"] == 25.2                                                  # 75,5 / 300, a un decimal
+
+
+def test_cartera_propia_se_mantiene_tras_un_cambio_manual(tmp_path):
+    base = _caso_tope()                                      # X e Y con 5 clientes cada uno, sin kilos
+    r = correr(tmp_path, base, ["A"], tope=2, cambios=[{"cliente": "003", "legajo": "Y"}])
+    por = {c["legajo"]: c for c in r["resumen"]["cargas"]}
+    assert por["X"]["propio"] == por["Y"]["propio"] == dict(n=5, kilos=0, visitas=0)
+    assert por["Y"]["queda"] == dict(n=7, kilos=0, visitas=0) and por["Y"]["pct_kilos"] is None   # sin kilos propios

@@ -100,3 +100,14 @@ def test_plantilla_tiene_la_seccion_de_reemplazos():
     inicio = plantilla.index('getElementById("r-calcular").addEventListener')
     fin = plantilla.index("leerTope()", inicio)
     assert "puedeDescartar()" in plantilla[inicio:fin]   # Calcular con cambios manuales pendientes pide confirmar
+
+
+def test_plantilla_tiene_la_estetica_la_virginia():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    assert "--navy: #0D1F6B" in plantilla and "--amarillo: #FFD400" in plantilla     # paleta de la marca
+    assert "#2563eb" not in plantilla.lower() and "#c8102e" not in plantilla.lower()  # ni azul genérico ni rojo
+    assert 'alt="La Virginia"' in plantilla and "data:image/png;base64," in plantilla  # logo incrustado
+    for id_ in ["cabecera", "r-elegidos", "leyenda-lista", "sec-capas", "sec-simular"]:
+        assert f'id="{id_}"' in plantilla
+    assert 'position: "topright"' in plantilla                 # el zoom no queda debajo del panel
+    assert "propio" in plantilla and "queda" in plantilla and "pct_kilos" in plantilla   # resumen por reemplazante

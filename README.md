@@ -37,19 +37,19 @@ De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argenti
 
 ## Cómo usar el mapa
 
-- **Selector de sucursal**: arriba a la izquierda, centra el mapa en una sucursal.
+- **Selector de sucursal**: en la cabecera azul del panel, centra el mapa en una sucursal. El panel tiene tres secciones plegables: Reemplazos (abierta al inicio), Capas del mapa y Simular cliente nuevo.
 - **Capas**: Clientes, Grilla de dominio, y las zonas de Plaza, Campaña, Especial y HORECA (se prenden y apagan).
-- **Leyenda**: un color por vendedor; tocar un vendedor muestra u oculta solo su zona.
+- **Leyenda de vendedores**: abajo a la derecha, un color por vendedor; tocar un vendedor muestra u oculta solo su zona.
 - **Clic en cualquier punto**: abre un popup con el vendedor que le correspondería a un negocio nuevo ahí, su zona, el segundo candidato y la lista de clientes actuales cercanos que definieron el resultado.
 - **Casillero "Es bar / HORECA"**: simula que el punto es un bar/café/restorán, para ver si cae en un vendedor HORECA. El popup muestra también la ciudad inferida del punto.
 
 ## Cómo armar reemplazos (vacaciones o licencias)
 
-En el panel del mapa, abrí **Reemplazos (vacaciones / licencias)**:
+En el panel del mapa, sección **Reemplazos**:
 
-1. Elegí la sucursal y marcá uno o más **vendedores ausentes** (el buscador filtra por nombre o legajo).
+1. Elegí la sucursal y marcá uno o más **vendedores ausentes** (el buscador filtra por nombre o legajo). Los elegidos aparecen como etiquetas amarillas arriba de la lista; la cruz los saca.
 2. Si querés, cargá un **tope de clientes extra por reemplazo** (vacío = sin tope).
-3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. El resumen muestra, por reemplazante, cuántos clientes extra recibe, cuántos kilos de los últimos 12 meses y cuántas visitas suma ("+n · +kilos kg · +visitas"), más arriba la cartera total a cubrir; tocar un reemplazante resalta solo esos clientes. Pasando el mouse por un cliente (o tocándolo) el tooltip/popup muestra también sus kilos de los últimos 12 meses y su frecuencia de visita. "Visitas" es la suma de la frecuencia de visita de los clientes, tal como viene en la base (sin asumir unidad).
+3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. Arriba del resumen va la cartera total a cubrir con los contadores de Revisar, Sin reemplazo y Cambios manuales. Después, una tarjeta por reemplazante con cómo queda: su cartera de **hoy** en la sucursal (clientes, kilos de los últimos 12 meses y visitas), lo que **recibe** y cómo **queda** en total, más el aumento en porcentaje de kilos; la barra apila lo de hoy (azul) y lo que recibe (amarillo) a escala del reemplazante más cargado. Tocar una tarjeta resalta solo esos clientes. Pasando el mouse por un cliente (o tocándolo) el tooltip/popup muestra también sus kilos de los últimos 12 meses y su frecuencia de visita. "Visitas" es la suma de la frecuencia de visita de los clientes, tal como viene en la base (sin asumir unidad).
 4. Tocá **Descargar CSV** para bajar `reemplazos_<sucursal>_<fecha>.csv` (separado por `;`, se abre directo en Excel).
 
 Cambiar la sucursal, los ausentes o el tope borra el cálculo; hay que volver a tocar **Calcular** (si hay cambios manuales vigentes, primero pide confirmación porque se pierden).

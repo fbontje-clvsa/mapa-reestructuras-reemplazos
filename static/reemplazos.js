@@ -130,8 +130,21 @@
     return { c, ranking: votaron.concat(resto), dmin, votos, k };
   }
 
-  // Resumen del resultado vigente (lo usan el cálculo y los cambios manuales).
-  function resumir(filas, tope) {
+  // Cartera de hoy de cada vendedor de la sucursal (clientes, kilos 12m y visitas), por legajo.
+  function carteraPropia(clientesSucursal) {
+    const propia = new Map();
+    for (const c of clientesSucursal) {
+      if (!propia.has(c.legajo)) propia.set(c.legajo, { n: 0, kilos: 0, visitas: 0 });
+      const g = propia.get(c.legajo);
+      g.n++; g.kilos += c.kilos_12m || 0; g.visitas += c.frec_visita || 0;
+    }
+    for (const g of propia.values()) g.kilos = redondeo1(g.kilos);
+    return propia;
+  }
+
+  // Resumen del resultado vigente (lo usan el cálculo y los cambios manuales). "propias" (legajo -> cartera
+  // de hoy) agrega a cada reemplazante lo propio, cómo queda y el aumento en kilos (null si hoy no tiene kilos).
+  function resumir(filas, tope, propias) {
     const t = tope == null ? null : tope;
     const cargas = new Map();
     for (const f of filas) {
@@ -145,6 +158,14 @@
     }
     const lista = [...cargas.values()]
       .map((g) => Object.assign(g, { kilos: redondeo1(g.kilos), enTope: t !== null && g.n >= t, superaTope: t !== null && g.n > t }))
+      .map((g) => {
+        const p = (propias && propias.get(g.legajo)) || { n: 0, kilos: 0, visitas: 0 };
+        return Object.assign(g, {
+          propio: { n: p.n, kilos: p.kilos, visitas: p.visitas },
+          queda: { n: p.n + g.n, kilos: redondeo1(p.kilos + g.kilos), visitas: p.visitas + g.visitas },
+          pct_kilos: p.kilos > 0 ? redondeo1((100 * g.kilos) / p.kilos) : null,
+        });
+      })
       .sort((a, b) => (b.n - a.n) || cmpStr(a.legajo, b.legajo));
     return {
       cargas: lista,
@@ -264,7 +285,8 @@
     });
     filas.sort((a, b) => cmpStr(a.titular, b.titular) || cmpStr(a.zona, b.zona) || cmpStr(a.nombre, b.nombre)
       || cmpStr(a.cliente, b.cliente));
-    return { filas, resumen: resumir(filas, tope) };
+    const propias = carteraPropia(pool);
+    return { filas, propias, resumen: resumir(filas, tope, propias) };
   }
 
   // Cambio manual del reemplazo de un cliente (solo entre sus candidatos compatibles). Elegir de nuevo al
@@ -283,7 +305,7 @@
                          dist_reemplazo_m: cand.dist_m, confianza: cand.dist_m > cfg.umbral_revisar_m ? "REVISAR" : "OK",
                          motivo: `cambio manual (propuesto: ${f.propuesto_vendedor || "sin reemplazo"})`, manual: true });
     }
-    resultado.resumen = resumir(resultado.filas, tope);
+    resultado.resumen = resumir(resultado.filas, tope, resultado.propias);
     return resultado;
   }
 
@@ -331,7 +353,7 @@
     return `reemplazos_${String(sucursal).replace(/[^\p{L}\p{N}]+/gu, "_")}_${dia}.csv`;
   }
 
-  const API = { calcularReemplazos, aplicarCambioManual, resumir, filasCSV, nombreArchivo, COLUMNAS_CSV };
+  const API = { calcularReemplazos, aplicarCambioManual, resumir, carteraPropia, filasCSV, nombreArchivo, COLUMNAS_CSV };
   if (esNode) {
     module.exports = API;
     if (require.main === module) {
