@@ -162,6 +162,15 @@
   .popup td { padding: 1px 4px; border-bottom: 1px solid var(--linea); }
   .popup select { width: 100%; margin-top: 4px; padding: 6px 8px; font: 13px var(--fuente); border: 1px solid var(--linea); border-radius: 7px; }
   .popup summary { cursor: pointer; color: var(--navy); font-weight: 600; margin-top: 6px; }
+  .cands { max-height: 190px; overflow: auto; border: 1px solid var(--linea); border-radius: 7px; margin-top: 4px; }
+  .cand { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--linea);
+          background: var(--sup); font: 12px var(--fuente); color: var(--tinta); cursor: pointer; text-align: left; }
+  .cand:last-child { border-bottom: 0; }
+  .cand:hover { background: var(--peri-suave); }
+  .cand.actual { background: var(--amarillo-suave); font-weight: 600; cursor: default; }
+  .cand small { color: var(--muted); margin-left: auto; white-space: nowrap; }
+  .cand-prop { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--navy); }
+  .tt-cod { color: var(--peri); font-weight: 400; }
   .tag { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; }
   .tag.OK { background: var(--ok); } .tag.REVISAR { background: var(--amarillo); color: var(--tinta); } .tag.SIN { background: var(--sin); }
 
@@ -260,6 +269,20 @@ const DATOS = __DATOS__;
   const fmtN = (x) => Number(x).toLocaleString("es-AR");
   const tipoCorto = (t) => t.replace("MINORISTA ", "");
   let topePrevio = "";          // texto previo del tope, para revertirlo si se cancela la confirmación
+  // Radio del punto según kilos 12m: raíz cuadrada (el área acompaña la venta), entre 2,5 y 7 px, calibrado
+  // por sucursal al percentil 95 de los kilos positivos para que un cliente enorme no achique al resto.
+  const RADIO_MIN = 2.5, RADIO_MAX = 7;
+  let radioDe = () => RADIO_MIN;
+  function calibrarRadio(cli) {
+    const kg = cli.map((c) => c[9] || 0).filter((k) => k > 0).sort((a, b) => a - b);
+    const ref = kg.length ? kg[Math.min(kg.length - 1, Math.floor(kg.length * 0.95))] : 0;
+    radioDe = (k) => ref > 0 && k > 0 ? RADIO_MIN + (RADIO_MAX - RADIO_MIN) * Math.min(1, Math.sqrt(k / ref)) : RADIO_MIN;
+  }
+  function tooltipCliente(c, v) {
+    const lugar = [c[8], c[6]].filter(Boolean).join(" · ");
+    return `<b>${c[5]}</b> <span class="tt-cod">${c[7]}</span>` + (lugar ? `<br>${lugar}` : "") + `<br>${c[4]}` +
+      `<br>Titular: ${v.nombre} · ${tipoCorto(v.tipo)} · zona ${c[3]}<br>${fmtKg(c[9] || 0)} kg/12m · frec. visita ${c[10] || 0}`;
+  }
 
   const sel = document.getElementById("sucursal");
   for (const s of DATOS.sucursales) sel.add(new Option(s, s));
@@ -278,6 +301,7 @@ const DATOS = __DATOS__;
     sucursalActual = suc;
     for (const k in capas) capas[k].clearLayers();
     const cli = DATOS.clientes[suc] || [];
+    calibrarRadio(cli);
     const bounds = L.latLngBounds([]);
     const cubiertos = reemp ? reemp.ausentes : null;
     // Todo va al mismo lienzo (renderer: lienzo) y en este orden: grilla, zonas y recién después los clientes.
@@ -301,9 +325,9 @@ const DATOS = __DATOS__;
       const v = V[c[2]];
       bounds.extend([c[0], c[1]]);
       // Con un cálculo de reemplazos vigente, la cartera propia queda atenuada para que resalten los cubiertos.
-      L.circleMarker([c[0], c[1]], { renderer: lienzo, radius: 3, color: v.color, fillColor: v.color,
+      L.circleMarker([c[0], c[1]], { renderer: lienzo, radius: radioDe(c[9] || 0), color: v.color, fillColor: v.color,
         fillOpacity: reemp ? 0.15 : 0.85, opacity: reemp ? 0.25 : 1, weight: 0.5 })
-        .bindTooltip(`<b>${c[5]}</b><br>${c[4]}<br>${v.nombre} · ${tipoCorto(v.tipo)} · ${c[3]}`)
+        .bindTooltip(tooltipCliente(c, v))
         .addTo(capas.clientes);
     }
     if (reemp) dibujarReemplazos(bounds);
@@ -317,7 +341,9 @@ const DATOS = __DATOS__;
   const marcadores = new Map();   // cliente -> marcador del último dibujado, para reabrir su popup y para pruebas
   function detalleFila(f) {
     const dist = f.dist_reemplazo_m == null ? "" : ` · a ${fmtN(f.dist_reemplazo_m)} m de su cliente más cercano`;
-    return `<b>${f.nombre}</b><br>${f.titular} → <b>${f.reemplazo || "sin reemplazo"}</b> ` +
+    const lugar = [f.calle, f.ciudad].filter(Boolean).join(" · ");
+    return `<b>${f.nombre}</b> <span class="tt-cod">${f.cliente}</span>` + (lugar ? `<br>${lugar}` : "") +
+      `<br>${f.titular} → <b>${f.reemplazo || "sin reemplazo"}</b> ` +
       `<span class="tag ${f.confianza === "SIN REEMPLAZO" ? "SIN" : f.confianza}">${f.confianza}</span>` +
       `<br>${fmtKg(f.kilos_12m)} kg/12m · frec. visita ${f.frec_visita}` +
       (f.segundo_vendedor && f.segundo_legajo !== f.legajo_reemplazo ? `<br>2º: ${f.segundo_vendedor}` : "") +
@@ -326,13 +352,24 @@ const DATOS = __DATOS__;
   function popupFila(f) {
     const div = document.createElement("div");
     div.className = "popup";
-    div.innerHTML = detalleFila(f) + '<label class="campo">Reemplazo</label>';
-    const sel = document.createElement("select");
-    if (!f.propuesto_legajo) sel.add(new Option("— sin reemplazo —", ""));
-    for (const c of f.candidatos) sel.add(new Option(`${c.vendedor} · ${tipoCorto(c.tipo)} · ${fmtN(c.dist_m)} m`, c.legajo));
-    sel.value = f.legajo_reemplazo;
-    sel.onchange = () => cambiarManual(f.cliente, sel.value);
-    div.appendChild(sel);
+    div.innerHTML = detalleFila(f) + '<div class="campo">Reemplazo <small style="font-weight:400;color:#6B7280">· tocá otro para cambiarlo</small></div>';
+    const lista = document.createElement("div");
+    lista.className = "cands";
+    // Si el cálculo no propuso a nadie, "Sin reemplazo" es una opción más: elegirla vuelve a lo propuesto.
+    const opciones = (f.propuesto_legajo ? [] : [{ legajo: "", vendedor: "Sin reemplazo", tipo: "", dist_m: null }]).concat(f.candidatos);
+    for (const c of opciones) {
+      const fila = document.createElement("button");
+      fila.type = "button";
+      const actual = c.legajo === f.legajo_reemplazo;
+      fila.className = "cand" + (actual ? " actual" : "");
+      const color = c.legajo && V[c.legajo] ? V[c.legajo].color : "#9ca3af";
+      fila.innerHTML = `<span class="sw" style="background:${color}"></span><span>${c.vendedor}</span>` +
+        (c.legajo === f.propuesto_legajo ? `<span class="cand-prop">propuesto</span>` : "") +
+        `<small>${c.tipo ? tipoCorto(c.tipo) : ""}${c.dist_m == null ? "" : ` · ${fmtN(c.dist_m)} m`}</small>`;
+      if (!actual) fila.onclick = () => cambiarManual(f.cliente, c.legajo);
+      lista.appendChild(fila);
+    }
+    div.appendChild(lista);
     return div;
   }
   function dibujarReemplazos(bounds) {
@@ -344,7 +381,7 @@ const DATOS = __DATOS__;
       const v = V[f.legajo_reemplazo];
       bounds.extend([f.lat, f.lon]);
       // bubblingMouseEvents: false -> el clic abre el popup y no dispara el simulador de cliente nuevo.
-      const m = L.circleMarker([f.lat, f.lon], { renderer: lienzo, radius: 5, color: BORDE[f.confianza], weight: f.manual ? 3.5 : 2.5,
+      const m = L.circleMarker([f.lat, f.lon], { renderer: lienzo, radius: Math.max(4, radioDe(f.kilos_12m) + 1), color: BORDE[f.confianza], weight: f.manual ? 3.5 : 2.5,
         fillColor: v ? v.color : "#9ca3af", fillOpacity: 0.95, bubblingMouseEvents: false })
         .bindTooltip(() => detalleFila(f))
         .bindPopup(() => popupFila(f), { maxWidth: 360 })
@@ -364,7 +401,8 @@ const DATOS = __DATOS__;
   }
 
   // Gancho para la verificación automática en navegador (no lo usa la interfaz).
-  window.GDT_PRUEBAS = { reemp: () => reemp, abrirPopup: (cliente) => { const m = marcadores.get(cliente); if (m) m.openPopup(); return !!m; } };
+  window.GDT_PRUEBAS = { reemp: () => reemp, abrirPopup: (cliente) => { const m = marcadores.get(cliente); if (m) m.openPopup(); return !!m; },
+                         centrar: (lat, lon, zoom) => mapa.setView([lat, lon], zoom, { animate: false }) };
 
   function leyenda(suc) {
     const cont = document.getElementById("leyenda-lista");

@@ -122,3 +122,11 @@ def test_zonas_y_clientes_comparten_lienzo_con_los_clientes_arriba():
     grilla = plantilla.index("for (const g of (DATOS.grilla[suc] || []))")
     clientes = plantilla.index("L.circleMarker([c[0], c[1]]")
     assert zonas < clientes and grilla < clientes
+
+
+def test_plantilla_tooltip_candidatos_y_tamano_por_venta():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    assert "function tooltipCliente" in plantilla and "frec. visita" in plantilla      # hover con kilos y titular
+    assert 'class="cand' in plantilla and "sel.add(new Option(`${c.vendedor}" not in plantilla   # lista clicable, no desplegable
+    assert "function radioDe" in plantilla or "radioDe = " in plantilla               # radio por kilos
+    assert "radius: 3," not in plantilla and "radius: 5," not in plantilla
