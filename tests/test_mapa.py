@@ -130,3 +130,11 @@ def test_plantilla_tooltip_candidatos_y_tamano_por_venta():
     assert 'class="cand' in plantilla and "sel.add(new Option(`${c.vendedor}" not in plantilla   # lista clicable, no desplegable
     assert "function radioDe" in plantilla or "radioDe = " in plantilla               # radio por kilos
     assert "radius: 3," not in plantilla and "radius: 5," not in plantilla
+
+
+def test_plantilla_tiene_el_pool_de_reemplazantes():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for id_ in ["r-pool", "r-pool-lista", "r-pool-buscar", "r-pool-todos", "r-pool-ninguno", "r-pool-n"]:
+        assert f'id="{id_}"' in plantilla
+    assert "reemplazantes: habilitados(" in plantilla          # Calcular pasa el pool al cálculo
+    assert "Excluir" in plantilla and "function excluir" in plantilla   # atajo en la tarjeta del reemplazante

@@ -92,11 +92,23 @@
   .chip-x { border: 0; background: transparent; color: var(--navy); font: 700 15px/1 var(--fuente); cursor: pointer;
             width: 20px; height: 20px; border-radius: 50%; }
   .chip-x:hover { background: var(--amarillo); }
-  #r-lista { max-height: 168px; overflow: auto; border: 1px solid var(--linea); border-radius: 7px; margin-top: 8px; }
-  #r-lista .fila { margin: 0; padding: 5px 9px; cursor: pointer; }
-  #r-lista .fila:nth-child(even) { background: var(--zebra); }
-  #r-lista .fila:hover { background: var(--peri-suave); }
-  #r-lista small, #leyenda-lista small { color: var(--muted); margin-left: auto; white-space: nowrap; }
+  .lista-v { max-height: 168px; overflow: auto; border: 1px solid var(--linea); border-radius: 7px; margin-top: 8px; }
+  .lista-v .fila { margin: 0; padding: 5px 9px; cursor: pointer; }
+  .lista-v .fila:nth-child(even) { background: var(--zebra); }
+  .lista-v .fila:hover { background: var(--peri-suave); }
+  .lista-v small, #leyenda-lista small { color: var(--muted); margin-left: auto; white-space: nowrap; }
+  /* Sub-bloque plegable dentro de una sección (pool de reemplazantes) */
+  .sub-det > summary { padding: 10px 0 4px; border-top: 0; font-weight: 600; white-space: nowrap; }
+  .sub-det > summary .sub { margin-left: auto; padding-right: 8px; }
+  .sub-det > summary:hover { background: transparent; }
+  .sub-det > summary .sub { font-weight: 400; }
+  .enlace { background: none; border: 0; color: var(--navy); font: 600 12px var(--fuente); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+  .enlace:hover { background: var(--peri-suave); }
+  .pool-acciones { display: flex; gap: 6px; margin: 6px 0 0; }
+  .carga-pie { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 4px; }
+  .carga-pie .nota { margin: 0 auto 0 0; }
+  .carga-pie .excluir { color: var(--muted); font-size: 11px; }
+  .carga-pie .excluir:hover { color: var(--alerta); background: #f7e4e4; }
   .vacio { padding: 10px; color: var(--muted); text-align: center; }
 
   #r-resumen:not(:empty) { margin-top: 14px; border-top: 1px solid var(--linea); padding-top: 12px; }
@@ -195,7 +207,13 @@
         <label class="campo" for="r-buscar">Vendedores ausentes</label>
         <input type="search" id="r-buscar" placeholder="Buscar por nombre o legajo">
         <div id="r-elegidos" class="chips" hidden></div>
-        <div id="r-lista"></div>
+        <div id="r-lista" class="lista-v"></div>
+        <details id="r-pool" class="sub-det">
+          <summary>Quiénes pueden reemplazar <span id="r-pool-n" class="sub"></span></summary>
+          <input type="search" id="r-pool-buscar" placeholder="Buscar por nombre o legajo">
+          <div class="pool-acciones"><button type="button" class="enlace" id="r-pool-todos">Todos</button><button type="button" class="enlace" id="r-pool-ninguno">Ninguno</button></div>
+          <div id="r-pool-lista" class="lista-v"></div>
+        </details>
         <label class="campo" for="r-tope">Tope de clientes extra por reemplazo</label>
         <input type="number" id="r-tope" min="1" step="1" placeholder="Sin tope">
         <div class="acciones"><button id="r-calcular" class="btn primario" disabled>Calcular</button><button id="r-descargar" class="btn" disabled>Descargar CSV</button></div>
@@ -261,6 +279,7 @@ const DATOS = __DATOS__;
   const ocultos = new Set();   // legajos apagados desde la leyenda
   let sucursalActual = null;
   const ausentes = new Set();   // legajos marcados como ausentes en la sección Reemplazos
+  const excluidos = new Set();  // legajos que no pueden recibir clientes (pool de reemplazantes)
   let reemp = null;             // cálculo vigente: { filas, resumen, sucursal, ausentes, tope }
   let resaltado = null;         // legajo de reemplazo resaltado desde el resumen
   let reabrir = null;           // cliente cuyo popup se reabre después de redibujar (cambio manual)
@@ -434,7 +453,7 @@ const DATOS = __DATOS__;
       x.className = "chip-x";
       x.textContent = "×";
       x.setAttribute("aria-label", `Quitar a ${V[l].nombre}`);
-      x.onclick = () => { if (!puedeDescartar()) return; ausentes.delete(l); invalidar(); listaReemplazos(sucursalActual); };
+      x.onclick = () => { if (!puedeDescartar()) return; ausentes.delete(l); invalidar(); listaReemplazos(sucursalActual); listaPool(sucursalActual); };
       chip.appendChild(x);
       cont.appendChild(chip);
     }
@@ -455,7 +474,7 @@ const DATOS = __DATOS__;
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = ausentes.has(l);
-      cb.onchange = () => { if (!puedeDescartar()) { cb.checked = !cb.checked; return; } cb.checked ? ausentes.add(l) : ausentes.delete(l); invalidar(); chipsAusentes(); };
+      cb.onchange = () => { if (!puedeDescartar()) { cb.checked = !cb.checked; return; } cb.checked ? ausentes.add(l) : ausentes.delete(l); invalidar(); chipsAusentes(); listaPool(suc); };
       const nota = document.createElement("small");
       nota.textContent = `${tipoCorto(V[l].tipo)} · ${cuenta[l]}`;
       lab.append(cb, V[l].nombre, nota);
@@ -463,6 +482,52 @@ const DATOS = __DATOS__;
     }
     if (!cont.children.length) cont.innerHTML = `<div class="vacio">${filtro ? "Ningún vendedor coincide con la búsqueda." : "No hay vendedores en esta sucursal."}</div>`;
     chipsAusentes();
+  }
+
+  // Legajos con clientes en la sucursal, ordenados por nombre.
+  function legajosDe(suc) {
+    const vistos = new Set();
+    for (const c of DATOS.clientes[suc] || []) vistos.add(c[2]);
+    return [...vistos].sort((a, b) => V[a].nombre.localeCompare(V[b].nombre));
+  }
+  // Pool: quiénes pueden recibir clientes. Todos los no ausentes, menos los excluidos.
+  function habilitados(suc) {
+    return legajosDe(suc).filter((l) => !ausentes.has(l) && !excluidos.has(l));
+  }
+  function listaPool(suc) {
+    const cont = document.getElementById("r-pool-lista");
+    const filtro = document.getElementById("r-pool-buscar").value.trim().toUpperCase();
+    const candidatos = legajosDe(suc).filter((l) => !ausentes.has(l));
+    cont.innerHTML = "";
+    for (const l of candidatos) {
+      if (filtro && !V[l].nombre.toUpperCase().includes(filtro) && !l.includes(filtro)) continue;
+      const lab = document.createElement("label");
+      lab.className = "fila";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !excluidos.has(l);
+      cb.onchange = () => { if (!puedeDescartar()) { cb.checked = !cb.checked; return; } cb.checked ? excluidos.delete(l) : excluidos.add(l); invalidar(); listaPool(sucursalActual); };
+      const nota = document.createElement("small");
+      nota.textContent = tipoCorto(V[l].tipo);
+      lab.append(cb, V[l].nombre, nota);
+      cont.appendChild(lab);
+    }
+    if (!cont.children.length) cont.innerHTML = `<div class="vacio">${filtro ? "Ningún vendedor coincide con la búsqueda." : "No queda nadie para reemplazar."}</div>`;
+    document.getElementById("r-pool-n").textContent = `${habilitados(suc).length} de ${candidatos.length}`;
+  }
+  function marcarPool(suc, habilitar) {
+    if (!puedeDescartar()) return;
+    for (const l of legajosDe(suc)) habilitar ? excluidos.delete(l) : excluidos.add(l);
+    invalidar();
+    listaPool(suc);
+  }
+  // Atajo desde la tarjeta del resumen: saca al reemplazante del pool y recalcula en el acto.
+  function excluir(legajo) {
+    if (!puedeDescartar()) return;
+    excluidos.add(legajo);
+    invalidar();            // deja reemp en null: el Calcular de abajo ya no vuelve a pedir confirmación
+    listaPool(sucursalActual);
+    document.getElementById("r-calcular").click();
   }
 
   // Con cambios manuales vigentes, descartar el cálculo pide confirmación (false = el usuario se arrepintió).
@@ -519,8 +584,10 @@ const DATOS = __DATOS__;
         `<table class="cuenta"><tr><th></th><th>clientes</th><th>kg 12m</th><th>visitas</th></tr>` +
         `<tr><td>hoy</td><td>${fmtN(c.propio.n)}</td><td>${fmtKg(c.propio.kilos)}</td><td>${fmtN(c.propio.visitas)}</td></tr>` +
         `<tr class="recibe"><td>recibe</td><td>+${fmtN(c.n)}</td><td>+${fmtKg(c.kilos)}</td><td>+${fmtN(c.visitas)}</td></tr>` +
-        `<tr class="queda"><td>queda</td><td>${fmtN(c.queda.n)}</td><td>${fmtKg(c.queda.kilos)}</td><td>${fmtN(c.queda.visitas)}</td></tr></table>` + tope;
+        `<tr class="queda"><td>queda</td><td>${fmtN(c.queda.n)}</td><td>${fmtKg(c.queda.kilos)}</td><td>${fmtN(c.queda.visitas)}</td></tr></table>` +
+        `<div class="carga-pie">${tope}<button type="button" class="enlace excluir" title="Sacarlo del pool de reemplazantes y volver a calcular">Excluir y recalcular</button></div>`;
       d.onclick = () => { resaltado = resaltado === c.legajo ? null : c.legajo; resumenReemplazos(); dibujar(sucursalActual, false); };
+      d.querySelector(".excluir").onclick = (e) => { e.stopPropagation(); excluir(c.legajo); };
       cont.appendChild(d);
     }
     const sinCoord = DATOS.sin_coord || {};
@@ -535,6 +602,9 @@ const DATOS = __DATOS__;
   }
 
   document.getElementById("r-buscar").addEventListener("input", () => listaReemplazos(sucursalActual));
+  document.getElementById("r-pool-buscar").addEventListener("input", () => listaPool(sucursalActual));
+  document.getElementById("r-pool-todos").addEventListener("click", () => marcarPool(sucursalActual, true));
+  document.getElementById("r-pool-ninguno").addEventListener("click", () => marcarPool(sucursalActual, false));
   document.getElementById("r-tope").addEventListener("input", (e) => { if (!puedeDescartar()) { e.target.value = topePrevio; return; } topePrevio = e.target.value; leerTope(); invalidar(); });
   document.getElementById("r-calcular").addEventListener("click", () => {
     if (!puedeDescartar()) return;   // con cambios manuales vigentes, recalcular los descarta: pide confirmar
@@ -548,7 +618,7 @@ const DATOS = __DATOS__;
     setTimeout(() => {
       try {
         if (gen !== generacion) return;   // se invalidó (sucursal/ausentes/tope) mientras calculaba: se descarta
-        const r = GDT_REEMPLAZOS.calcularReemplazos(todos, { sucursal: suc, ausentes: lista, tope }, cfg);
+        const r = GDT_REEMPLAZOS.calcularReemplazos(todos, { sucursal: suc, ausentes: lista, tope, reemplazantes: habilitados(suc) }, cfg);
         reemp = Object.assign(r, { sucursal: suc, ausentes: new Set(lista), tope });
         resaltado = null;
         resumenReemplazos();
@@ -574,10 +644,13 @@ const DATOS = __DATOS__;
 
   function cambiarSucursal(suc) {
     ausentes.clear();
+    excluidos.clear();
     document.getElementById("r-buscar").value = "";
+    document.getElementById("r-pool-buscar").value = "";
     invalidar();
     dibujar(suc);
     listaReemplazos(suc);
+    listaPool(suc);
   }
 
   function sincronizarCapas() {

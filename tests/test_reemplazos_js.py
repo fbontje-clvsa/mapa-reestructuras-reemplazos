@@ -25,10 +25,12 @@ def grupo(prefijo, legajo, lat, lon, n, **kw):
     return [cli(f"{prefijo}{i}", lat, lon + i * 0.0001, legajo, **kw) for i in range(n)]
 
 
-def correr(tmp_path, clientes, ausentes, tope=None, cfg=CFG, sucursal="Rosario", check=True, cambios=None):
+def correr(tmp_path, clientes, ausentes, tope=None, cfg=CFG, sucursal="Rosario", check=True, cambios=None,
+           reemplazantes=None):
     p = tmp_path / "entrada.json"
     p.write_text(json.dumps(dict(clientes=clientes, cfg=cfg,
-                                 opciones=dict(sucursal=sucursal, ausentes=ausentes, tope=tope),
+                                 opciones=dict(sucursal=sucursal, ausentes=ausentes, tope=tope,
+                                               reemplazantes=reemplazantes),
                                  cambios=cambios or [])),
                  encoding="utf-8")
     out = subprocess.run(["node", str(JS), str(p)], capture_output=True, text=True, encoding="utf-8")
@@ -314,3 +316,24 @@ def test_cartera_propia_se_mantiene_tras_un_cambio_manual(tmp_path):
     por = {c["legajo"]: c for c in r["resumen"]["cargas"]}
     assert por["X"]["propio"] == por["Y"]["propio"] == dict(n=5, kilos=0, visitas=0)
     assert por["Y"]["queda"] == dict(n=7, kilos=0, visitas=0) and por["Y"]["pct_kilos"] is None   # sin kilos propios
+
+
+def test_reemplazantes_habilitados_restringen_el_pool(tmp_path):
+    """Con una lista de habilitados, solo ellos reciben clientes y solo ellos son candidatos del cambio manual."""
+    base = _caso_tope()                                     # X pegado a los de A, Y a ~1,9 km
+    r = correr(tmp_path, base, ["A"], reemplazantes=["Y"])
+    assert {f["legajo_reemplazo"] for f in r["filas"]} == {"Y"}
+    assert all([c["legajo"] for c in f["candidatos"]] == ["Y"] for f in r["filas"])
+    assert [c["legajo"] for c in r["resumen"]["cargas"]] == ["Y"]
+    assert r["resumen"]["cargas"][0]["propio"]["n"] == 5
+    # Un ausente en la lista de habilitados no cuenta: sigue ausente.
+    assert correr(tmp_path, base, ["A"], reemplazantes=["A", "Y"]) == r
+    # Sin lista (null) se comporta como siempre: todos los de la sucursal.
+    assert {f["legajo_reemplazo"] for f in correr(tmp_path, base, ["A"], reemplazantes=None)["filas"]} == {"X"}
+
+
+def test_sin_habilitados_compatibles_queda_sin_reemplazo(tmp_path):
+    r = correr(tmp_path, _caso_tope(), ["A"], reemplazantes=[])
+    assert all(f["confianza"] == "SIN REEMPLAZO" and f["motivo"] == "ningún reemplazante habilitado es compatible"
+               for f in r["filas"])
+    assert r["resumen"]["cargas"] == [] and r["resumen"]["sinReemplazo"] == 3

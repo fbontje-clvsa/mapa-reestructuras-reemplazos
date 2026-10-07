@@ -184,8 +184,10 @@
       throw new Error(`tope inválido: ${JSON.stringify(opciones.tope)} (tiene que ser un entero mayor o igual a 1)`);
     }
     const aus = new Set(ausentes);
+    // reemplazantes: legajos habilitados para recibir clientes (null o ausente = todos los de la sucursal).
+    const hab = opciones.reemplazantes == null ? null : new Set(opciones.reemplazantes);
     const deSuc = clientes.filter((c) => c.sucursal === sucursal);
-    const pool = deSuc.filter((c) => !aus.has(c.legajo));
+    const pool = deSuc.filter((c) => !aus.has(c.legajo) && (hab === null || hab.has(c.legajo)));
     const pMin = pool.filter((c) => TIPOS_MIN.has(c.tipo)), pHor = pool.filter((c) => c.tipo === TIPO_HORECA);
     const info = new Map();
     for (const c of pool) if (!info.has(c.legajo)) info.set(c.legajo, { vendedor: c.vendedor, tipo: c.tipo });
@@ -250,7 +252,8 @@
         Object.assign(fila, {
           legajo_reemplazo: "", reemplazo: "", tipo_reemplazo: "", segundo_legajo: "", segundo_vendedor: "",
           dist_reemplazo_m: null, confianza: "SIN REEMPLAZO",
-          motivo: ranking.length ? `todos los candidatos llegaron al tope (${tope})` : "sin otros vendedores compatibles en la sucursal",
+          motivo: ranking.length ? `todos los candidatos llegaron al tope (${tope})`
+            : hab !== null ? "ningún reemplazante habilitado es compatible" : "sin otros vendedores compatibles en la sucursal",
         });
       } else {
         const leg = ranking[i];
