@@ -280,6 +280,22 @@ const DATOS = __DATOS__;
     const cli = DATOS.clientes[suc] || [];
     const bounds = L.latLngBounds([]);
     const cubiertos = reemp ? reemp.ausentes : null;
+    // Todo va al mismo lienzo (renderer: lienzo) y en este orden: grilla, zonas y recién después los clientes.
+    // Con dos lienzos el de arriba se queda con el mouse, y dentro de un lienzo gana lo dibujado último:
+    // si las zonas fueran arriba, ni el tooltip ni el popup de un cliente abrirían.
+    for (const g of (DATOS.grilla[suc] || [])) {
+      if (ocultos.has(g[2]) || (cubiertos && cubiertos.has(g[2]))) continue;
+      const v = V[g[2]];
+      L.polygon(hexagono(g[0], g[1], cfg.hex_m), { renderer: lienzo, stroke: false, fillColor: v.color,
+        fillOpacity: 0.25 + 0.35 * g[3], interactive: false }).addTo(capas.grilla);
+    }
+    for (const p of (DATOS.poligonos[suc] || [])) {
+      if (ocultos.has(p.legajo) || (cubiertos && cubiertos.has(p.legajo))) continue;   // la zona del ausente no compite
+      const v = V[p.legajo];
+      L.geoJSON(p.geometry, { renderer: lienzo, style: { color: v.color, weight: 1.5, fillColor: v.color, fillOpacity: 0.18 } })
+        .bindTooltip(`<b>${v.nombre}</b><br>${tipoCorto(v.tipo)} · ${p.n} clientes`, { sticky: true })
+        .addTo(capas[v.tipo]);
+    }
     for (const c of cli) {
       if (ocultos.has(c[2]) || (cubiertos && cubiertos.has(c[2]))) continue;
       const v = V[c[2]];
@@ -291,19 +307,6 @@ const DATOS = __DATOS__;
         .addTo(capas.clientes);
     }
     if (reemp) dibujarReemplazos(bounds);
-    for (const p of (DATOS.poligonos[suc] || [])) {
-      if (ocultos.has(p.legajo) || (cubiertos && cubiertos.has(p.legajo))) continue;   // la zona del ausente no compite
-      const v = V[p.legajo];
-      L.geoJSON(p.geometry, { style: { color: v.color, weight: 1.5, fillColor: v.color, fillOpacity: 0.18 } })
-        .bindTooltip(`<b>${v.nombre}</b><br>${tipoCorto(v.tipo)} · ${p.n} clientes`, { sticky: true })
-        .addTo(capas[v.tipo]);
-    }
-    for (const g of (DATOS.grilla[suc] || [])) {
-      if (ocultos.has(g[2]) || (cubiertos && cubiertos.has(g[2]))) continue;
-      const v = V[g[2]];
-      L.polygon(hexagono(g[0], g[1], cfg.hex_m), { renderer: lienzo, stroke: false, fillColor: v.color,
-        fillOpacity: 0.25 + 0.35 * g[3], interactive: false }).addTo(capas.grilla);
-    }
     if (encuadrar && bounds.isValid()) mapa.fitBounds(bounds.pad(0.05));
     leyenda(suc);
     document.getElementById("pie").textContent =

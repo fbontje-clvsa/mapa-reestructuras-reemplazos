@@ -111,3 +111,14 @@ def test_plantilla_tiene_la_estetica_la_virginia():
         assert f'id="{id_}"' in plantilla
     assert 'position: "topright"' in plantilla                 # el zoom no queda debajo del panel
     assert "propio" in plantilla and "queda" in plantilla and "pct_kilos" in plantilla   # resumen por reemplazante
+
+
+def test_zonas_y_clientes_comparten_lienzo_con_los_clientes_arriba():
+    """Con dos lienzos (canvas) superpuestos el de arriba se queda con el mouse: el de las zonas tapaba a los
+    clientes y ni el tooltip ni el popup de un cliente abrían. Un solo lienzo, zonas primero, clientes después."""
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    assert "L.geoJSON(p.geometry, { renderer: lienzo" in plantilla
+    zonas = plantilla.index("for (const p of (DATOS.poligonos[suc] || []))")
+    grilla = plantilla.index("for (const g of (DATOS.grilla[suc] || []))")
+    clientes = plantilla.index("L.circleMarker([c[0], c[1]]")
+    assert zonas < clientes and grilla < clientes
