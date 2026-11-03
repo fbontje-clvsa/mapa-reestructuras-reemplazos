@@ -79,6 +79,9 @@
   input[type=search], input[type=number] { width: 100%; padding: 7px 9px; font: 13px var(--fuente); color: var(--tinta);
     border: 1px solid var(--linea); border-radius: 7px; background: var(--sup); }
   input[type=search]:focus, input[type=number]:focus { border-color: var(--peri); outline: 2px solid var(--peri-suave); outline-offset: 0; }
+  .seccion select { width: 100%; padding: 7px 9px; font: 13px var(--fuente); color: var(--tinta);
+    border: 1px solid var(--linea); border-radius: 7px; background: var(--sup); }
+  .seccion select:focus { border-color: var(--peri); outline: 2px solid var(--peri-suave); outline-offset: 0; }
   input[type=checkbox] { accent-color: var(--navy); margin: 0; width: 14px; height: 14px; }
   input.invalido { border-color: var(--alerta); outline-color: #f7e4e4; }
   .acciones { display: flex; gap: 8px; margin-top: 12px; }
@@ -273,6 +276,24 @@
         </details>
         <label class="campo" for="r-tope">Tope de clientes extra por reemplazo</label>
         <input type="number" id="r-tope" min="1" step="1" placeholder="Sin tope">
+        <label class="campo" for="r-criterio">Criterio de reparto</label>
+        <select id="r-criterio">
+          <option value="cercania">Cercanía</option>
+          <option value="parejo_clientes">Parejo en clientes</option>
+          <option value="parejo_kilos">Parejo en kilos</option>
+          <option value="parejo_visitas">Parejo en visitas</option>
+          <option value="mismo_pct">Mismo % de aumento</option>
+          <option value="nivelar">Nivelar carteras</option>
+        </select>
+        <div id="r-medida-campo" hidden>
+          <label class="campo" for="r-medida">Medido en</label>
+          <select id="r-medida"><option value="clientes">Clientes</option><option value="kilos" selected>Kilos</option><option value="visitas">Visitas</option></select>
+        </div>
+        <div id="r-radio-campo" hidden>
+          <label class="campo" for="r-radio">Radio máximo (km)</label>
+          <input type="number" id="r-radio" min="0.1" step="0.5" value="5">
+        </div>
+        <p class="ayuda" id="r-criterio-ayuda"></p>
         <div class="acciones"><button id="r-calcular" class="btn primario" disabled>Calcular</button><button id="r-descargar" class="btn" disabled>Descargar CSV</button></div>
         <div id="r-resumen"></div>
       </div>
@@ -769,6 +790,47 @@ const DATOS = __DATOS__;
     return n;
   }
 
+  const AYUDA_CRITERIO = {
+    cercania: "Cada cliente va al vendedor con más clientes cerca, como hasta ahora.",
+    parejo_clientes: "Todos reciben más o menos la misma cantidad de clientes, entre los que tienen clientes dentro del radio.",
+    parejo_kilos: "Lo que recibe cada uno suma kilos parecidos; los clientes grandes se reparten primero.",
+    parejo_visitas: "Lo que recibe cada uno suma visitas parecidas; los clientes más visitados se reparten primero.",
+    mismo_pct: "Todos suben el mismo % sobre su cartera de hoy: el que tiene el doble recibe el doble.",
+    nivelar: "El que tiene la cartera más chica recibe primero, para que las carteras queden parejas.",
+  };
+  const CAMPOS_CRITERIO = ["r-criterio", "r-medida", "r-radio"];
+  let criterioPrevio = CAMPOS_CRITERIO.map((id) => document.getElementById(id).value);
+  function mostrarCriterio() {
+    const c = document.getElementById("r-criterio").value;
+    document.getElementById("r-medida-campo").hidden = !(c === "mismo_pct" || c === "nivelar");
+    document.getElementById("r-radio-campo").hidden = c === "cercania";
+    document.getElementById("r-criterio-ayuda").textContent = AYUDA_CRITERIO[c];
+  }
+  // Opciones de criterio para calcularReemplazos; undefined si el radio no es válido (marca el campo).
+  function leerCriterio() {
+    const criterio = document.getElementById("r-criterio").value, medida = document.getElementById("r-medida").value;
+    const el = document.getElementById("r-radio");
+    el.classList.remove("invalido");
+    if (criterio === "cercania") return { criterio, medida };
+    const km = Number(el.value);
+    if (el.value.trim() === "" || !isFinite(km) || km < 0.1) { el.classList.add("invalido"); return undefined; }
+    return { criterio, medida, radio_m: Math.round(km * 1000) };
+  }
+  for (const id of CAMPOS_CRITERIO) {
+    document.getElementById(id).addEventListener(id === "r-radio" ? "input" : "change", () => {
+      if (!puedeDescartar()) {
+        CAMPOS_CRITERIO.forEach((x, i) => { document.getElementById(x).value = criterioPrevio[i]; });
+        mostrarCriterio();
+        return;
+      }
+      criterioPrevio = CAMPOS_CRITERIO.map((x) => document.getElementById(x).value);
+      mostrarCriterio();
+      leerCriterio();
+      invalidar();
+    });
+  }
+  mostrarCriterio();
+
   // Resumen: la cartera a cubrir y, por reemplazante, cómo queda (lo de hoy + lo que recibe).
   function resumenReemplazos() {
     const cont = document.getElementById("r-resumen");
@@ -778,6 +840,8 @@ const DATOS = __DATOS__;
     const mayor = Math.max(1, ...resumen.cargas.map((c) => porKilos ? c.queda.kilos : c.queda.n));
     cont.innerHTML = `<div class="total"><span class="ojal">Cartera a cubrir</span>` +
       `<div class="cifras"><b>${fmtN(t.n)}</b> clientes · <b>${fmtKg(t.kilos)}</b> kg/12m · <b>${fmtN(t.visitas)}</b> visitas</div>` +
+      `<p class="ayuda" style="margin:0 0 8px">Criterio: <b>${esc(reemp.criterio.etiqueta)}</b>` +
+      (reemp.criterio.radio_m ? ` · radio ${fmtN(reemp.criterio.radio_m / 1000)} km` : "") + `</p>` +
       `<div class="insignias"><span class="ins revisar">Revisar · ${resumen.revisar}</span>` +
       `<span class="ins sin">Sin reemplazo · ${resumen.sinReemplazo}</span>` +
       (resumen.manuales ? `<span class="ins manual">Cambios manuales · ${resumen.manuales}</span>` : "") + `</div>` +
@@ -819,7 +883,8 @@ const DATOS = __DATOS__;
   document.getElementById("r-calcular").addEventListener("click", () => {
     if (!puedeDescartar()) return;   // con cambios manuales vigentes, recalcular los descarta: pide confirmar
     const tope = leerTope();
-    if (tope === undefined || !ausentes.size) return;
+    const crit = leerCriterio();
+    if (tope === undefined || crit === undefined || !ausentes.size) return;
     const boton = document.getElementById("r-calcular"), suc = sucursalActual, lista = [...ausentes];
     const gen = generacion;
     boton.textContent = "Calculando…";
@@ -828,7 +893,7 @@ const DATOS = __DATOS__;
     setTimeout(() => {
       try {
         if (gen !== generacion) return;   // se invalidó (sucursal/ausentes/tope) mientras calculaba: se descarta
-        const r = GDT_REEMPLAZOS.calcularReemplazos(todos, { sucursal: suc, ausentes: lista, tope, reemplazantes: habilitados(suc) }, cfg);
+        const r = GDT_REEMPLAZOS.calcularReemplazos(todos, Object.assign({ sucursal: suc, ausentes: lista, tope, reemplazantes: habilitados(suc) }, crit), cfg);
         reemp = Object.assign(r, { sucursal: suc, ausentes: new Set(lista), tope });
         resaltado = null;
         resumenReemplazos();

@@ -167,3 +167,15 @@ def test_panel_tiene_pestanas_y_los_botones_de_reemplazos_quedan_fijos():
         assert f'id="{id_}"' in plantilla
     assert 'role="tablist"' in plantilla and 'role="tabpanel"' in plantilla and "ArrowRight" in plantilla
     assert "#reemp .acciones { position: sticky" in plantilla
+
+
+def test_plantilla_tiene_los_criterios_de_reparto():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for id_ in ["r-criterio", "r-medida", "r-medida-campo", "r-radio", "r-radio-campo", "r-criterio-ayuda"]:
+        assert f'id="{id_}"' in plantilla
+    for v in ["cercania", "parejo_clientes", "parejo_kilos", "parejo_visitas", "mismo_pct", "nivelar"]:
+        assert f'<option value="{v}"' in plantilla
+    inicio = plantilla.index('getElementById("r-calcular").addEventListener')
+    fin = plantilla.index("calcularReemplazos(", inicio)
+    assert "leerCriterio()" in plantilla[inicio:fin]
+    assert "reemp.criterio.etiqueta" in plantilla
