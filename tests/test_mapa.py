@@ -211,3 +211,15 @@ def test_reestructura_tiene_area_zona_y_csv():
     for f in ["puntoEnPoligono", "escenarioCSV", "leerEscenarioCSV", "nombreArchivo", "aplicar"]:
         assert f"RE.{f}(" in plantilla
     assert "doubleClickZoom.disable()" in plantilla and "descargarTexto(" in plantilla
+
+
+def test_area_usa_el_lienzo_y_empezar_cierra_la_zona():
+    import re
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    llamadas = [m.group(0) for m in re.finditer(r"L\.(?:polyline|polygon)\(.*?\}\)", plantilla, re.S)
+                if 'dashArray: "6 4"' in m.group(0)]
+    assert len(llamadas) >= 2
+    for ll in llamadas:
+        assert "renderer: lienzo" in ll
+    ini = plantilla.index("function empezarArea")
+    assert "cerrarZona()" in plantilla[ini:plantilla.index("function agregarVertice", ini)]

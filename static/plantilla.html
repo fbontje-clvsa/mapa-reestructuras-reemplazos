@@ -1192,7 +1192,7 @@ const DATOS = __DATOS__;
   }
   function empezarArea() {
     cancelarArea();
-    document.getElementById("re-zona-panel").hidden = true;
+    cerrarZona();
     dibujando = [];
     mapa.doubleClickZoom.disable();
     mapa.getContainer().style.cursor = "crosshair";
@@ -1207,7 +1207,7 @@ const DATOS = __DATOS__;
     if (u && u.lat === ll.lat && u.lng === ll.lng) return;   // el doble clic manda dos clics en el mismo punto
     dibujando.push(ll);
     if (areaCapa) areaCapa.remove();
-    areaCapa = L.polyline(dibujando, { color: "#0D1F6B", weight: 2, dashArray: "6 4", interactive: false }).addTo(mapa);
+    areaCapa = L.polyline(dibujando, { color: "#0D1F6B", weight: 2, dashArray: "6 4", interactive: false, renderer: lienzo }).addTo(mapa);
   }
   function cerrarArea() {
     if (!dibujando || dibujando.length < 3) return;
@@ -1217,7 +1217,7 @@ const DATOS = __DATOS__;
     mapa.doubleClickZoom.enable();
     mapa.getContainer().style.cursor = "";
     if (areaCapa) areaCapa.remove();
-    areaCapa = L.polygon(vertices, { color: "#0D1F6B", weight: 2, dashArray: "6 4", fillColor: "#FFD400", fillOpacity: 0.12, interactive: false }).addTo(mapa);
+    areaCapa = L.polygon(vertices, { color: "#0D1F6B", weight: 2, dashArray: "6 4", fillColor: "#FFD400", fillOpacity: 0.12, interactive: false, renderer: lienzo }).addTo(mapa);
     document.getElementById("re-area").textContent = "Dibujar área";
     // Solo los clientes que se ven (pasan los filtros y no están ocultos), con su titular vigente.
     const escn = escDe(sucursalActual), cli = DATOS.clientes[sucursalActual] || [], objs = porSuc.get(sucursalActual) || [];
@@ -1240,7 +1240,7 @@ const DATOS = __DATOS__;
       panel.querySelector("#re-area-cancelar").onclick = cancelarArea;
       return;
     }
-    panel.innerHTML = `<div class="campo" style="margin-top:0">${fmtN(adentro.length)} clientes adentro</div>` +
+    panel.innerHTML = `<div class="campo" style="margin-top:0">${fmtN(adentro.length)} ${adentro.length === 1 ? "cliente" : "clientes"} adentro</div>` +
       `<p class="ayuda" style="margin:0 0 4px">Tomarlos de:</p><div class="lista-v" id="re-area-origen"></div>` +
       `<label class="campo" for="re-area-dest">Pasar a</label><select id="re-area-dest"></select>` +
       `<div class="acciones"><button type="button" class="btn primario" id="re-area-mover">Mover</button><button type="button" class="btn" id="re-area-cancelar">Cancelar</button></div>`;
@@ -1342,6 +1342,8 @@ const DATOS = __DATOS__;
       catch (err) { alert(`No se pudo leer ${archivo.name}: ${err.message}.`); return; }
       const actual = escDe(suc).movimientos.size;
       if (actual && !confirm(`Ya hay ${fmtN(actual)} movimientos en ${suc}. Cargar el archivo los reemplaza. ¿Continuar?`)) return;
+      cancelarArea();
+      cerrarZona();
       escenarios.set(suc, RE.nuevoEscenario(suc));
       RE.aplicar(escDe(suc), lista, r.movimientos);
       guardarEscenario(suc);
