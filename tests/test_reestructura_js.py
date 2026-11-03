@@ -98,3 +98,25 @@ def test_grupos_por_cercania():
     pts = [dict(lat=-32.95, lon=-60.65), dict(lat=-32.97, lon=-60.65), dict(lat=-33.00, lon=-60.65)]   # 2,2 km y 3,3 km
     assert correr("salida(R.grupos(D.p, 3000).map((g) => g.length))", p=pts) == [2, 1]
     assert correr("salida(R.grupos([], 3000))") == []
+
+
+def test_contornos_un_anillo_por_grupo_y_cada_punto_adentro():
+    pts = ([dict(lat=-32.950 + i * 0.001, lon=-60.650) for i in range(5)]
+           + [dict(lat=-33.100, lon=-60.650 + i * 0.001) for i in range(3)])            # a ~16 km: otro grupo
+    r = correr("""const an = R.contornos(D.p, 3000);
+      salida({ n: an.length, adentro: D.p.map((p) => an.some((a) => R.puntoEnPoligono(p.lat, p.lon, a))) });""", p=pts)
+    assert r == {"n": 2, "adentro": [True] * 8}
+
+
+def test_contorno_de_un_solo_punto_lo_rodea_con_el_margen():
+    r = correr("""const [a] = R.contornos([{ lat: -32.95, lon: -60.65 }], 3000, 120);
+      salida({ vertices: a.length, centro: R.puntoEnPoligono(-32.95, -60.65, a),
+               a200m: R.puntoEnPoligono(-32.95 + 0.0018, -60.65, a) });""")
+    assert r == {"vertices": 8, "centro": True, "a200m": False}
+
+
+def test_punto_en_poligono():
+    cuadrado = [[0, 0], [0, 1], [1, 1], [1, 0]]
+    r = correr("salida([R.puntoEnPoligono(0.5, 0.5, D.q), R.puntoEnPoligono(1.5, 0.5, D.q), R.puntoEnPoligono(0.5, -0.1, D.q)])",
+               q=cuadrado)
+    assert r == [True, False, False]

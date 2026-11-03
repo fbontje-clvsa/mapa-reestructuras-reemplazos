@@ -131,7 +131,51 @@
              totales: { movidos, kilos: redondeo1(kilos), visitas, vendedores: tocados.size } };
   }
 
-  const API = { nuevoEscenario, titularVigente, mover, quitar, destinos, grupos, indicadores };
+  // Envolvente convexa (monotone chain) de puntos [x, y], en sentido antihorario y sin repetir el primero.
+  function envolvente(pts) {
+    const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cruz = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const inf = [], sup = [];
+    for (const q of p) {
+      while (inf.length >= 2 && cruz(inf[inf.length - 2], inf[inf.length - 1], q) <= 0) inf.pop();
+      inf.push(q);
+    }
+    for (let i = p.length - 1; i >= 0; i--) {
+      const q = p[i];
+      while (sup.length >= 2 && cruz(sup[sup.length - 2], sup[sup.length - 1], q) <= 0) sup.pop();
+      sup.push(q);
+    }
+    return inf.slice(0, -1).concat(sup.slice(0, -1));
+  }
+
+  // Zona aproximada de una cartera: por cada grupo de clientes, la envolvente convexa de un octógono de margen_m
+  // alrededor de cada cliente (así un grupo de 1 o 2 clientes también tiene superficie). Más simple y un poco más
+  // grande que el contorno cóncavo que arma Python.
+  function contornos(puntos, eps_m, margen_m = 120) {
+    return grupos(puntos, eps_m).map((g) => {
+      const { kx, ky } = escala(g.reduce((s, p) => s + p.lat, 0) / g.length);
+      const pts = [];
+      for (const p of g) {
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          pts.push([p.lon * kx + margen_m * Math.cos(a), p.lat * ky + margen_m * Math.sin(a)]);
+        }
+      }
+      return envolvente(pts).map(([x, y]) => [y / ky, x / kx]);
+    });
+  }
+
+  // Ray casting sobre [lat, lon]: lat hace de y, lon de x.
+  function puntoEnPoligono(lat, lon, anillo) {
+    let adentro = false;
+    for (let i = 0, j = anillo.length - 1; i < anillo.length; j = i++) {
+      const [yi, xi] = anillo[i], [yj, xj] = anillo[j];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) adentro = !adentro;
+    }
+    return adentro;
+  }
+
+  const API = { nuevoEscenario, titularVigente, mover, quitar, destinos, grupos, indicadores, contornos, puntoEnPoligono };
   if (esNode) module.exports = API;
   else root.GDT_REESTRUCTURA = API;
 })(typeof self !== "undefined" ? self : this);
