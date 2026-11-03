@@ -9,7 +9,9 @@ TIPO_HORECA = "HORECA"
 LAT_MIN, LAT_MAX = -56.0, -21.0
 LON_MIN, LON_MAX = -74.0, -53.0
 COLUMNAS_CLIENTES = ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
-                     "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle", "kilos_12m", "frec_visita"]
+                     "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle", "kilos_12m", "frec_visita",
+                     "plaza_campana", "supervisor"]
+SIN_SUPERVISOR = "Sin supervisor asignado"   # la planilla de zonas trae "Apellido Nombre" como relleno
 
 def cargar_config(path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -29,10 +31,14 @@ def cargar_rubros(path) -> dict:
 def cargar_zonas(path) -> pd.DataFrame:
     z = pd.read_csv(path, dtype=str, encoding="utf-8-sig").fillna("")
     z = z.rename(columns={"NOMBRE_ZONA": "nombre_zona", "ZONA": "zona", "LEGAJO_VENDEDOR": "legajo",
-                          "NOMBRE_VENDEDOR": "vendedor", "TIPO_VENDEDOR": "tipo", "SUCURSAL": "sucursal"})
-    for c in ["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal"]:
+                          "NOMBRE_VENDEDOR": "vendedor", "TIPO_VENDEDOR": "tipo", "SUCURSAL": "sucursal",
+                          "NOMBRE_SUPERVISOR": "supervisor"})
+    if "supervisor" not in z.columns:
+        z["supervisor"] = ""
+    for c in ["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal", "supervisor"]:
         z[c] = z[c].str.strip()
-    return z[["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal"]]
+    z.loc[z["supervisor"].isin(["", "Apellido Nombre"]), "supervisor"] = SIN_SUPERVISOR
+    return z[["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal", "supervisor"]]
 
 def limpiar_coordenadas(df, col_lat="latitud", col_lon="longitud"):
     lat = pd.to_numeric(df[col_lat], errors="coerce")
@@ -67,6 +73,12 @@ def cargar_clientes(path_clientes, path_zonas):
     m["kilos_12m"] = pd.to_numeric(kilos, errors="coerce").fillna(0.0).astype(float)
     frec = m["frec_visita"] if "frec_visita" in m.columns else pd.Series(0, index=m.index)
     m["frec_visita"] = pd.to_numeric(frec, errors="coerce").fillna(0).astype(int)
+    # Plaza o Campaña del cliente (no confundir con el tipo de su vendedor).
+    pc = m["plaza_campana"] if "plaza_campana" in m.columns else pd.Series("", index=m.index)
+    m["plaza_campana"] = pc.fillna("").astype(str).str.strip().str.upper()
+    if "supervisor" not in m.columns:
+        m["supervisor"] = SIN_SUPERVISOR
+    m["supervisor"] = m["supervisor"].fillna(SIN_SUPERVISOR)
     m = m[m["tipo"].isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     clientes = m[COLUMNAS_CLIENTES].reset_index(drop=True)
     return clientes, descartados

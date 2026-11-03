@@ -29,7 +29,7 @@ def test_cargar_zonas_y_clientes(tmp_path):
         "003115,ZONA 031-15,0000004050,JOSÉ PÉREZ,MINORISTA CAMPA,1,SUP,0300,Córdoba\n",
         encoding="utf-8")
     z = cargar_zonas(zonas)
-    assert list(z.columns) == ["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal"]
+    assert list(z.columns) == ["nombre_zona", "zona", "legajo", "vendedor", "tipo", "sucursal", "supervisor"]
     assert z.loc[z.zona == "002110", "legajo"].item() == "0000003035"
     # los CSV de entrada son UTF-8: los acentos deben sobrevivir la lectura
     assert z.loc[z.zona == "003115", "vendedor"].item() == "JOSÉ PÉREZ"
@@ -55,7 +55,7 @@ def test_cargar_zonas_y_clientes(tmp_path):
     clientes, desc = cargar_clientes(cli, zonas)
     assert list(clientes.columns) == ["cliente", "nombre", "tipo_cliente", "lat", "lon", "zona",
                                       "legajo", "vendedor", "tipo", "sucursal", "ciudad", "calle",
-                                      "kilos_12m", "frec_visita"]
+                                      "kilos_12m", "frec_visita", "plaza_campana", "supervisor"]
     assert clientes.loc[clientes.cliente == "1", "calle"].item() == ""   # la base de prueba no trae calle
     assert set(clientes.cliente) == {"1", "2", "5"}
     # ciudad normalizada: mayúsculas, sin espacios; vacío se conserva como ""
@@ -113,3 +113,19 @@ def test_cargar_clientes_trae_kilos_y_frecuencia(tmp_path):
     c = clientes.set_index("cliente")
     assert c.kilos_12m.to_dict() == {"1": 1234.56, "2": 0.0, "3": -12.5}
     assert c.frec_visita.to_dict() == {"1": 3, "2": 0, "3": 0}
+
+
+def test_cargar_clientes_trae_plaza_campana_y_supervisor(tmp_path):
+    zonas = tmp_path / "zonas.csv"
+    zonas.write_text(
+        "ZONA,NOMBRE_ZONA,LEGAJO_VENDEDOR,NOMBRE_VENDEDOR,TIPO_VENDEDOR,LEGAJO_SUPERVISOR,NOMBRE_SUPERVISOR,CODIGO_SUCURSAL,SUCURSAL\n"
+        "002110,ZONA 021-10,0000003035,JORGE ROMERO,MINORISTA PLAZA,1,BRUCE GABRIEL NELSON,0200,Rosario\n"
+        "002142,ZONA 021-42,0020000428,JONATAN CASALES,HORECA,0,Apellido Nombre,0200,Rosario\n", encoding="utf-8")
+    cli = tmp_path / "clientes.csv"
+    cli.write_text("cliente,nombre,tipo_cliente,latitud,longitud,zona_ventas,sucursal,plaza_campana\n"
+                   "1,A,TRADICIONAL,-32.95,-60.65,ZONA 021-10,Rosario,campaña \n"
+                   "2,B,BAR PUBLICO,-32.96,-60.66,ZONA 021-42,Rosario,\n", encoding="utf-8")
+    clientes, _ = cargar_clientes(cli, zonas)
+    c = clientes.set_index("cliente")
+    assert c.plaza_campana.to_dict() == {"1": "CAMPAÑA", "2": ""}
+    assert c.supervisor.to_dict() == {"1": "BRUCE GABRIEL NELSON", "2": "Sin supervisor asignado"}   # relleno de la planilla

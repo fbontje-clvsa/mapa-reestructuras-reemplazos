@@ -24,14 +24,16 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
     # Solo vendedores que van al mapa: los asignables mas HORECA. DIRECTO/EJEC nunca participan.
     clientes = clientes[clientes.tipo.isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     sucursales = sorted(clientes.sucursal.unique())
+    if "supervisor" not in clientes.columns:
+        clientes = clientes.assign(supervisor="")
     vend = (clientes.groupby("legajo").agg(nombre=("vendedor", "first"), tipo=("tipo", "first"),
-                                           sucursal=("sucursal", "first"))
+                                           sucursal=("sucursal", "first"), supervisor=("supervisor", "first"))
             .reset_index().sort_values(["sucursal", "legajo"]))
     # El indice de color es la posicion DENTRO de la sucursal, no la global: en el mapa se compara
     # un vendedor contra los de su misma sucursal, asi que ahi es donde los colores deben separarse.
     vend["idx"] = vend.groupby("sucursal").cumcount()
     vendedores = {r.legajo: dict(nombre=r.nombre, tipo=r.tipo, sucursal=r.sucursal,
-                                 color=color_para(int(r.idx)))
+                                 supervisor=r.supervisor or "", color=color_para(int(r.idx)))
                   for r in vend.itertuples()}
     por_suc = {}
     for suc, g in clientes.groupby("sucursal"):
@@ -40,12 +42,13 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
         calle = g.calle.fillna("") if "calle" in g.columns else [""] * len(g)
         kilos = g.kilos_12m.fillna(0) if "kilos_12m" in g.columns else [0.0] * len(g)
         frec = g.frec_visita.fillna(0) if "frec_visita" in g.columns else [0] * len(g)
-        # Posiciones 7 a 10 (codigo, calle, kilos 12 meses, frecuencia) solo las usa el modulo de reemplazos;
-        # van al final para no mover los indices que ya usa la plantilla.
-        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci, cod, ca, round(float(kg), 1), int(fr)]
-                        for a, b, l, z, t, n, ci, cod, ca, kg, fr in
+        pc = g.plaza_campana.fillna("") if "plaza_campana" in g.columns else [""] * len(g)
+        # Posiciones 7 a 10 (codigo, calle, kilos 12 meses, frecuencia) las usa el modulo de reemplazos y la 11
+        # (plaza o campana del cliente) los filtros; van al final para no mover los indices de la plantilla.
+        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci, cod, ca, round(float(kg), 1), int(fr), p]
+                        for a, b, l, z, t, n, ci, cod, ca, kg, fr, p in
                         zip(g.lat, g.lon, g.legajo.fillna(""), g.zona.fillna(""), g.tipo_cliente.fillna(""),
-                            g.nombre.fillna(""), ciudad, g.cliente.fillna(""), calle, kilos, frec)]
+                            g.nombre.fillna(""), ciudad, g.cliente.fillna(""), calle, kilos, frec, pc)]
     polis = {}
     for p in poligonos:
         polis.setdefault(p["sucursal"], []).append(dict(legajo=p["legajo"], n=p["n"], geometry=p["geometry"]))
@@ -57,11 +60,13 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
                 poligonos=polis, grilla=gr, sin_coord=dict(sin_coord or {}), generado=date.today().isoformat())
 
 
-def renderizar(datos, plantilla_path, asignador_js_path, reemplazos_js_path):
+def renderizar(datos, plantilla_path, asignador_js_path, reemplazos_js_path, filtros_js_path):
     plantilla = Path(plantilla_path).read_text(encoding="utf-8")
     js = Path(asignador_js_path).read_text(encoding="utf-8")
     js_reemp = Path(reemplazos_js_path).read_text(encoding="utf-8")
+    js_filtros = Path(filtros_js_path).read_text(encoding="utf-8")
     # "<\/" es JSON valido y evita que un nombre con "</script>" corte el bloque de datos.
     embebido = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return (plantilla.replace("__ASIGNADOR_JS__", js).replace("__REEMPLAZOS_JS__", js_reemp)
+            .replace("__FILTROS_JS__", js_filtros)
             .replace("__DATOS__", embebido))

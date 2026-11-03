@@ -48,6 +48,10 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     df.loc[df.index[0], "kilos_12m"] = 1234.56
     df["frec_visita"] = 0
     df.loc[df.index[0], "frec_visita"] = 3
+    df["plaza_campana"] = "CAMPAÑA"
+    df.loc[df.index[0], "plaza_campana"] = "PLAZA"
+    df["supervisor"] = "BRUCE GABRIEL"
+    df.loc[df.legajo == "0002", "supervisor"] = "MOLINA NESTOR"
     asg = Asignador(df, config, rubros)
     polis = poligonos_por_vendedor(df, config["eps_agrupamiento_m"])
     grilla = grilla_dominio(df, asg, 300)
@@ -62,6 +66,9 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     assert datos["clientes"]["Rosario"][0][8] == "AV SIEMPRE VIVA 742"  # calle
     assert datos["clientes"]["Rosario"][0][9] == 1234.6     # kilos 12 meses, 1 decimal
     assert datos["clientes"]["Rosario"][0][10] == 3         # frecuencia de visita
+    assert datos["clientes"]["Rosario"][0][11] == "PLAZA" and datos["clientes"]["Rosario"][1][11] == "CAMPAÑA"  # filtros
+    assert {l: v["supervisor"] for l, v in datos["vendedores"].items()} == {
+        "0001": "BRUCE GABRIEL", "0002": "MOLINA NESTOR", "0009": "BRUCE GABRIEL"}
     assert datos["clientes"]["Rosario"][1][9] == 0.0 and datos["clientes"]["Rosario"][1][10] == 0
     assert datos["clientes"]["Rosario"][1][8] == ""
     assert datos["sin_coord"] == {"0001": 3}
@@ -69,12 +76,13 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     colores = [v["color"] for v in datos["vendedores"].values()]
     assert len(set(colores)) == 3                        # un color distinto por vendedor
     html = renderizar(datos, RAIZ / "static" / "plantilla.html", RAIZ / "static" / "asignador.js",
-                      RAIZ / "static" / "reemplazos.js")
+                      RAIZ / "static" / "reemplazos.js", RAIZ / "static" / "filtros.js")
     assert "__DATOS__" not in html and "__ASIGNADOR_JS__" not in html and "__REEMPLAZOS_JS__" not in html
+    assert "__FILTROS_JS__" not in html and "GDT_FILTROS" in html
     assert "crearAsignador" in html and "calcularReemplazos" in html and "L.map" in html and "PLAZA UNO" in html
     linea = html.split("const DATOS = ", 1)[1].split(";\n", 1)[0]
     assert "</script>" not in linea and "<\\/script>" in linea   # el </ va escapado
-    assert html.count("</script>") == 6                          # los 6 cierres de la plantilla
+    assert html.count("</script>") == 7                          # los 7 cierres de la plantilla
     assert "No se pudo cargar el mapa: hace falta conexión a internet" in html   # aviso sin Leaflet
     embebido = json.loads(linea, parse_constant=_sin_literales)  # estricto: sin NaN/Infinity
     assert embebido["clientes"]["Rosario"][1][5] == "BAR </script> S.A."
@@ -138,3 +146,24 @@ def test_plantilla_tiene_el_pool_de_reemplazantes():
         assert f'id="{id_}"' in plantilla
     assert "reemplazantes: habilitados(" in plantilla          # Calcular pasa el pool al cálculo
     assert "Excluir" in plantilla and "function excluir" in plantilla   # atajo en la tarjeta del reemplazante
+
+
+def test_plantilla_tiene_la_barra_de_filtros():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for id_ in ["filtros", "f-pastillas", "f-estado", "f-pop", "f-limpiar"]:
+        assert f'id="{id_}"' in plantilla
+    for dimension in ["tipoVend", "supervisor", "plazaCampa", "tipoCliente", "ciudad", "frec"]:
+        assert f'k: "{dimension}"' in plantilla
+    # Los filtros de vendedor apagan también zonas y grilla; los de cliente solo los puntos.
+    assert plantilla.count("F.vendedorPasa(filtros") >= 3 and "F.clientePasa(filtros, c, v)" in plantilla
+    assert 'aria-expanded' in plantilla and 'role="status"' in plantilla      # accesible: estado anunciado
+    assert "Escape" in plantilla                                              # se cierra con Esc
+    assert 'F.limpiar(filtros, ["supervisor", "ciudad"])' in plantilla         # propios de cada sucursal
+
+
+def test_panel_tiene_pestanas_y_los_botones_de_reemplazos_quedan_fijos():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for id_ in ["tabs", "t-reemp", "t-capas", "t-simular"]:
+        assert f'id="{id_}"' in plantilla
+    assert 'role="tablist"' in plantilla and 'role="tabpanel"' in plantilla and "ArrowRight" in plantilla
+    assert "#reemp .acciones { position: sticky" in plantilla

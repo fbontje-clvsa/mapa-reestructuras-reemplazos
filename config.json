@@ -3,5 +3,5 @@
   "umbral_revisar_m": 5000,
   "suavizado_m": 50,
   "eps_agrupamiento_m": 3000,
-  "hex_m": 700
+  "hex_m": 500
 }

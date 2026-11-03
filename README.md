@@ -25,7 +25,7 @@ No hace falta saber programar: alcanza con tener Python instalado y correr los c
 python generar_mapa.py
 ```
 
-Lee `base_clientes.csv`, `zonas_vendedores.csv`, `config.json` y `rubros.csv`, y genera (o sobrescribe) `mapa.html`, que se abre con doble clic en cualquier navegador. Tarda entre 4 y 6 minutos, porque calcula la grilla de dominio (a qué vendedor le tocaría cada punto del mapa).
+Lee `base_clientes.csv`, `zonas_vendedores.csv`, `config.json` y `rubros.csv`, y genera (o sobrescribe) `mapa.html`, que se abre con doble clic en cualquier navegador. Tarda unos 10 minutos (celdas de 500 m), porque calcula la grilla de dominio (a qué vendedor le tocaría cada punto del mapa).
 
 Para verlo sin la grilla (lo que más tarda), en unos segundos:
 
@@ -37,7 +37,8 @@ De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argenti
 
 ## Cómo usar el mapa
 
-- **Selector de sucursal**: en la cabecera azul del panel, centra el mapa en una sucursal. El panel tiene tres secciones plegables: Reemplazos (abierta al inicio), Capas del mapa y Simular cliente nuevo.
+- **Filtros**: la barra de pastillas de arriba del mapa filtra lo que se ve. Cada pastilla abre una lista con casilleros (y buscador en las largas) que muestra cuántos clientes tiene cada valor. Una pastilla con filtro se pinta de amarillo y muestra cuántos valores elegiste. Se combinan con "y" entre pastillas y con "o" dentro de una. Filtros disponibles: **Tipo de vendedor** (Plaza, Campaña, Especial, HORECA), **Supervisor**, **Plaza o campaña** (la del cliente), **Tipo de cliente**, **Ciudad**, **Frecuencia de visita** (0 a 4, y 5 o más) y **Kilos 12 m** (mínimo de kilos vendidos en los últimos 12 meses). La frase debajo de las pastillas dice qué se está viendo, por ejemplo "Mostrando 165 de 4.831 clientes · supervisión Bruce Gabriel Nelson · Kioscos". Tipo de vendedor y Supervisor también apagan las zonas y la grilla de los vendedores que quedan afuera, y la leyenda muestra "visibles de total" por vendedor. Al filtrar, el mapa se reencuadra sobre lo que queda (salvo que haya un cálculo de reemplazos en pantalla, que no se mueve). Al cambiar de sucursal se vacían Supervisor y Ciudad, que son propios de cada una, y el resto se conserva para comparar. **Limpiar filtros** los saca todos; Esc cierra la lista abierta. Los clientes cubiertos por un cálculo de reemplazos se ven siempre; los filtros solo afectan al resto. Los supervisores salen de `zonas_vendedores.csv` (el relleno "Apellido Nombre" se muestra como "Sin supervisor asignado").
+- **Selector de sucursal**: en la cabecera azul del panel, centra el mapa en una sucursal. El panel tiene tres pestañas (se ve una a la vez): Reemplazos (la del inicio), Capas y Simular. En Reemplazos, los botones Calcular y Descargar CSV quedan fijos al pie aunque bajes por la lista.
 - **Capas**: Clientes, Grilla de dominio, y las zonas de Plaza, Campaña, Especial y HORECA (se prenden y apagan). Cada cliente es un punto cuyo tamaño acompaña sus kilos de los últimos 12 meses (entre 2,5 y 7 píxeles, calibrado por sucursal). Pasando el mouse por un punto se ve nombre, código, calle y ciudad, tipo de cliente, titular con tipo y zona, kilos y frecuencia de visita.
 - **Leyenda de vendedores**: abajo a la derecha, un color por vendedor; tocar un vendedor muestra u oculta solo su zona.
 - **Clic en cualquier punto**: abre un popup con el vendedor que le correspondería a un negocio nuevo ahí, su zona, el segundo candidato y la lista de clientes actuales cercanos que definieron el resultado.
@@ -153,7 +154,7 @@ Define qué rubros son HORECA y cuáles no. Se edita con Excel o un editor de te
 | `umbral_revisar_m` | Distancia a partir de la cual la confianza pasa a `REVISAR` | 5.000 |
 | `suavizado_m` | Metros que se suman a la distancia al ponderar los votos | 50 |
 | `eps_agrupamiento_m` | Distancia máxima para agrupar clientes en un polígono de zona | 3.000 |
-| `hex_m` | Tamaño de cada celda de la grilla de dominio del mapa | 700 |
+| `hex_m` | Distancia entre centros de las celdas de la grilla de dominio del mapa (más chico = hexágonos más finos, pero la generación tarda más y el archivo pesa más) | 500 |
 
 Después de cambiar cualquiera de estos valores hay que volver a correr `generar_mapa.py` para que el mapa lo refleje; `asignar.py` usa el valor nuevo automáticamente en cada corrida.
 
@@ -163,7 +164,7 @@ Después de cambiar cualquiera de estos valores hay que volver a correr `generar
 python -m pytest -q
 ```
 
-Corre 74 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, la regla de reemplazos, y paridad entre la lógica en Python y en JavaScript del popup. Los tests de reemplazos y de paridad JS necesitan tener Node instalado; sin Node esos tests se saltan o fallan, sin afectar al resto.
+Corre 95 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, la regla de reemplazos, la lógica de filtros, y paridad entre la lógica en Python y en JavaScript del popup. Los tests de reemplazos, de filtros y de paridad JS necesitan tener Node instalado; sin Node esos tests se saltan o fallan, sin afectar al resto.
 
 ## Limitaciones
 
