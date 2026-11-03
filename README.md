@@ -40,7 +40,7 @@ De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argenti
 - **Filtros**: la barra de pastillas de arriba del mapa filtra lo que se ve. Cada pastilla abre una lista con casilleros (y buscador en las largas) que muestra cuántos clientes tiene cada valor. Una pastilla con filtro se pinta de amarillo y muestra cuántos valores elegiste. Se combinan con "y" entre pastillas y con "o" dentro de una. Filtros disponibles: **Tipo de vendedor** (Plaza, Campaña, Especial, HORECA), **Supervisor**, **Plaza o campaña** (la del cliente), **Tipo de cliente**, **Ciudad**, **Frecuencia de visita** (0 a 4, y 5 o más) y **Kilos 12 m** (mínimo de kilos vendidos en los últimos 12 meses). La frase debajo de las pastillas dice qué se está viendo, por ejemplo "Mostrando 165 de 4.831 clientes · supervisión Bruce Gabriel Nelson · Kioscos". Tipo de vendedor y Supervisor también apagan las zonas y la grilla de los vendedores que quedan afuera, y la leyenda muestra "visibles de total" por vendedor. Al filtrar, el mapa se reencuadra sobre lo que queda (salvo que haya un cálculo de reemplazos en pantalla, que no se mueve). Al cambiar de sucursal se vacían Supervisor y Ciudad, que son propios de cada una, y el resto se conserva para comparar. **Limpiar filtros** los saca todos; Esc cierra la lista abierta. Los clientes cubiertos por un cálculo de reemplazos se ven siempre; los filtros solo afectan al resto. Los supervisores salen de `zonas_vendedores.csv` (el relleno "Apellido Nombre" se muestra como "Sin supervisor asignado").
 - **Selector de sucursal**: en la cabecera azul del panel, centra el mapa en una sucursal. El panel tiene tres pestañas (se ve una a la vez): Reemplazos (la del inicio), Capas y Simular. En Reemplazos, los botones Calcular y Descargar CSV quedan fijos al pie aunque bajes por la lista.
 - **Capas**: Clientes, Grilla de dominio, y las zonas de Plaza, Campaña, Especial y HORECA (se prenden y apagan). Cada cliente es un punto cuyo tamaño acompaña sus kilos de los últimos 12 meses (entre 2,5 y 7 píxeles, calibrado por sucursal). Pasando el mouse por un punto se ve nombre, código, calle y ciudad, tipo de cliente, titular con tipo y zona, kilos y frecuencia de visita.
-- **Leyenda de vendedores**: abajo a la derecha, un color por vendedor; tocar un vendedor muestra u oculta solo su zona.
+- **Leyenda de vendedores**: abajo a la derecha, un color por vendedor; tocar un vendedor muestra u oculta solo su zona. Se puede minimizar con su botón "–" (queda solo la barra del título; el "+" la trae de vuelta), arrastrar tomándola del título para ponerla en otro lugar del mapa, y con doble clic en el título vuelve a su lugar original. El tamaño y la posición se recuerdan en ese navegador.
 - **Clic en cualquier punto**: abre un popup con el vendedor que le correspondería a un negocio nuevo ahí, su zona, el segundo candidato y la lista de clientes actuales cercanos que definieron el resultado.
 - **Casillero "Es bar / HORECA"**: simula que el punto es un bar/café/restorán, para ver si cae en un vendedor HORECA. El popup muestra también la ciudad inferida del punto.
 
@@ -49,7 +49,7 @@ De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argenti
 En el panel del mapa, sección **Reemplazos**:
 
 1. Elegí la sucursal y marcá uno o más **vendedores ausentes** (el buscador filtra por nombre o legajo). Los elegidos aparecen como etiquetas amarillas arriba de la lista; la cruz los saca.
-2. Si querés, abrí **Quiénes pueden reemplazar** y destildá a los vendedores que no deben recibir clientes (por defecto están todos los no ausentes; hay buscador y accesos Todos / Ninguno). Si querés, cargá también un **tope de clientes extra por reemplazo** (vacío = sin tope).
+2. Si querés, abrí **Quiénes pueden reemplazar** y destildá a los vendedores que no deben recibir clientes (por defecto están todos los no ausentes; hay buscador y accesos Todos / Ninguno). Si querés, cargá también un **tope de clientes extra por reemplazo** (vacío = sin tope). Elegí también el **Criterio de reparto** (ver más abajo; por defecto, Cercanía).
 3. Tocá **Calcular**. Los clientes de los ausentes se pintan con el color de su reemplazo y borde grueso (naranja si hay que revisarlos, gris si quedaron sin reemplazo); el resto del mapa queda atenuado. Arriba del resumen va la cartera total a cubrir con los contadores de Revisar, Sin reemplazo y Cambios manuales. Después, una tarjeta por reemplazante con cómo queda: su cartera de **hoy** en la sucursal (clientes, kilos de los últimos 12 meses y visitas), lo que **recibe** y cómo **queda** en total, más el aumento en porcentaje de kilos; la barra apila lo de hoy (azul) y lo que recibe (amarillo) a escala del reemplazante más cargado. Tocar una tarjeta resalta solo esos clientes. **Excluir y recalcular**, al pie de la tarjeta, saca a ese reemplazante del pool y vuelve a calcular en el acto. Si ningún habilitado es compatible, el cliente queda "Sin reemplazo" con el motivo "ningún reemplazante habilitado es compatible". Pasando el mouse por un cliente cubierto se ve a quién pasa y por qué; tocándolo se abre un popup con la lista de candidatos compatibles (color, nombre, tipo y distancia): el actual aparece marcado, el propuesto por el cálculo lleva la etiqueta "propuesto", y tocar otro aplica el cambio manual y actualiza el resumen. "Visitas" es la suma de la frecuencia de visita de los clientes, tal como viene en la base (sin asumir unidad).
 4. Tocá **Descargar CSV** para bajar `reemplazos_<sucursal>_<fecha>.csv` (separado por `;`, se abre directo en Excel).
 
@@ -66,6 +66,17 @@ Si el ausente es **HORECA**, primero votan todos los clientes HORECA de la misma
 - `"HORECA atiende ROSARIO (12 clientes)"`: el reemplazo es otro HORECA que ya atiende esa ciudad.
 
 Si hay tope, se reparte empezando por los clientes más pegados a su primer candidato; cuando un reemplazo llega al tope, los siguientes pasan al 2º candidato, después al 3º, y si ninguno de los cercanos tiene cupo, al vendedor con cupo que tenga el cliente más cercano.
+
+### Criterios de reparto
+
+Debajo del tope se elige cómo repartir:
+
+- **Cercanía** (el de siempre): cada cliente va al vendedor con más clientes cerca.
+- **Parejo en clientes / kilos / visitas**: todos reciben más o menos lo mismo en esa medida. Se reparten primero los clientes más grandes y cada uno va al que menos recibió hasta ese momento (si empatan, al más cercano).
+- **Mismo % de aumento**: todos suben el mismo % sobre su cartera de hoy (el que tiene el doble recibe el doble). Se elige si se mide en clientes, kilos o visitas.
+- **Nivelar carteras**: el que tiene la cartera más chica recibe primero, para que las carteras finales queden parejas. También se elige la medida.
+
+Con cualquier criterio que no sea Cercanía aparece el **Radio máximo** (5 km por defecto): solo compiten los vendedores con algún cliente a esa distancia o menos. Si no hay nadie con cupo en el radio, el cliente va al vendedor más cercano y queda REVISAR. La regla HORECA no cambia: si el ausente es HORECA, primero se reparte entre los HORECA de su ciudad (a esos no se les aplica el radio). El CSV suma la columna **criterio**.
 
 ### Cambiar un reemplazo a mano
 
@@ -85,6 +96,25 @@ Columnas del CSV:
 Los códigos (cliente, zona y legajos) se escriben de forma que Excel conserve los ceros de adelante (`0300005244` no se convierte en `300005244`) al abrir el CSV con doble clic.
 
 Los clientes del ausente **sin coordenadas válidas** no están en el mapa ni en el CSV; el resumen avisa cuántos son para reasignarlos a mano.
+
+## Cómo reestructurar zonas
+
+Tocá el botón redondo amarillo con el ícono ⇄ que está sobre el borde derecho del mapa, debajo del zoom (+/−). Se abre el panel de **Reestructura** a la derecha, donde se arma un escenario de cambios de cartera sin tocar la base: qué clientes pasarían de un vendedor a otro de la misma sucursal y cómo quedaría cada uno. Mientras el panel está abierto el mapa muestra el escenario (por eso un cálculo de Reemplazos queda oculto y tocar el mapa vacío no simula). Al cerrarlo con la **×**, el mapa vuelve a la cartera original.
+
+- **Mover un cliente**: tocalo en el mapa y elegí el nuevo vendedor en la lista (ordenada por cercanía). Un ⚠ avisa si el cambio mezcla minorista y HORECA o si ese vendedor no tiene clientes a menos de 5 km. Volver a elegir al titular original deshace el movimiento.
+- **Dibujar área**: marcá los vértices con clics y cerrá con doble clic (Esc cancela). Se toman los clientes visibles de adentro (respetando los filtros); podés destildar de qué vendedores tomarlos y elegir a quién pasarlos.
+- **Zona entera**: buscá una zona de ventas y pasala completa a otro vendedor.
+
+El mapa pinta cada cliente con su vendedor nuevo (los movidos con borde punteado) y redibuja en vivo, punteadas, las zonas de los vendedores afectados. Esas zonas son aproximadas (un contorno convexo por grupo de clientes, un poco más grande que el del mapa). La grilla de dominio no se recalcula y queda apagada mientras haya movimientos.
+
+El tablero muestra los totales del escenario y una tarjeta por vendedor afectado: clientes, kilos 12m y visitas **antes → después** con su cambio; el **desvío** de sus kilos contra el promedio de los vendedores de su mismo tipo en la sucursal (verde si se acerca al promedio, ámbar si se aleja); la **dispersión** (distancia promedio de sus clientes al centro de su cartera); y un aviso si la cartera queda **partida** en más grupos que antes. Tocar una tarjeta resalta a ese vendedor. La lista **Movimientos** permite deshacer movimientos sueltos, y **Descartar escenario** los borra todos.
+
+**Guardar y retomar:**
+- El escenario se recuerda solo en esa computadora y ese navegador, uno por sucursal. Si el mapa se regeneró con datos nuevos, al abrir el panel pregunta antes de aplicarlo.
+- **Descargar CSV** baja `reestructura_<sucursal>_<fecha>.csv` (separado por `;`, para Excel) con columnas cliente, nombre, calle, ciudad, zona, kilos_ult12m, frec_visita, legajo_origen, vendedor_origen, legajo_destino, vendedor_destino y como (clic, área o zona).
+- **Cargar CSV** retoma ese archivo, aunque Excel les haya borrado los ceros a los códigos. Avisa y saltea los clientes que ya no están, los que cambiaron de titular en la base y los destinos que no son de la sucursal.
+
+Reemplazos y Reestructura son independientes: Reemplazos siempre calcula sobre la cartera original.
 
 ## Cómo asignar un archivo de negocios nuevos
 
@@ -164,7 +194,7 @@ Después de cambiar cualquiera de estos valores hay que volver a correr `generar
 python -m pytest -q
 ```
 
-Corre 95 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, la regla de reemplazos, la lógica de filtros, y paridad entre la lógica en Python y en JavaScript del popup. Los tests de reemplazos, de filtros y de paridad JS necesitan tener Node instalado; sin Node esos tests se saltan o fallan, sin afectar al resto.
+Corre 129 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, la regla de reemplazos, los criterios de reparto y la reestructura, la lógica de filtros, y paridad entre la lógica en Python y en JavaScript del popup. Los tests de reemplazos, de filtros y de paridad JS necesitan tener Node instalado; sin Node esos tests se saltan o fallan, sin afectar al resto.
 
 ## Limitaciones
 
@@ -172,4 +202,4 @@ Corre 95 tests: limpieza de datos, regla de asignación, manejo de errores del C
 - Las zonas del mapa son polígonos aproximados según dónde están los clientes actuales de cada vendedor, no son límites "oficiales".
 - La grilla de dominio solo se calcula donde ya hay clientes.
 - La regla HORECA depende del campo ciudad de la base de clientes: si una ciudad está mal cargada o dividida en localidades (típico en el Gran Buenos Aires), un HORECA que atiende la localidad de al lado no se considera "en la ciudad".
-- Entre Plaza, Campaña y Especial la asignación es solo por cercanía a los clientes actuales; no considera tipo de negocio ni volumen de compra.
+- Entre Plaza, Campaña y Especial, el asignador de negocios nuevos decide solo por cercanía; los criterios parejos existen solo en Reemplazos.
