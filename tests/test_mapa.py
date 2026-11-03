@@ -91,9 +91,10 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
 
 def test_plantilla_tiene_la_reestructura():
     plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
-    for q in ['id="reest-panel"', 'id="re-cerrar"', '"re-abrir"', "L.Control.extend", "function alternarReestructura("]:
+    for q in ['id="t-reest"', 'data-panel="sec-reest"', 'id="sec-reest"', "function alternarReestructura("]:
         assert q in plantilla
-    assert 'id="t-reest"' not in plantilla and 'id="sec-reest"' not in plantilla
+    for q in ['id="reest-panel"', 'id="re-abrir"', 'id="re-cerrar"', 'id="t-capas"', 'id="sec-capas"']:
+        assert q not in plantilla
     for id_ in ["re-area", "re-zona-btn", "re-area-panel", "re-zona-panel", "re-descargar", "re-cargar", "re-archivo",
                 "re-resumen", "re-movs", "re-movs-lista", "re-movs-n", "re-descartar", "re-avisos"]:
         assert f'id="{id_}"' in plantilla
@@ -103,7 +104,18 @@ def test_plantilla_tiene_la_reestructura():
     assert "<script>__REESTRUCTURA_JS__</script>" in plantilla
     llano = plantilla.replace("\r\n", "\n")
     i = llano.index("function activarPestana(")
-    assert "enReestructura" not in llano[i:llano.index("\n  }\n", i)]
+    assert "alternarReestructura(" in llano[i:llano.index("\n  }\n", i)]
+
+
+def test_capas_es_un_boton_flotante_con_tarjeta_e_iconos():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for q in ['id="capas-pop"', 'id="capas-abrir"', 'id="capas-cerrar"', "BotonCapas"]:
+        assert q in plantilla
+    for id_ in ["c-clientes", "c-grilla", "c-MINORISTA PLAZA", "c-MINORISTA CAMPA", "c-ESPECIAL", "c-HORECA"]:
+        assert f'id="{id_}"' in plantilla
+    i = plantilla.index('<div id="capas-pop"')
+    pop = plantilla[i:plantilla.index('<aside id="leyenda"', i)]
+    assert pop.count("<svg") >= 6 and pop.count('title="') >= 6
 
 
 def test_plantilla_tiene_la_leyenda_achicable_y_movible():
@@ -149,7 +161,7 @@ def test_plantilla_tiene_la_estetica_la_virginia():
     assert "--navy: #0D1F6B" in plantilla and "--amarillo: #FFD400" in plantilla     # paleta de la marca
     assert "#2563eb" not in plantilla.lower() and "#c8102e" not in plantilla.lower()  # ni azul genérico ni rojo
     assert 'alt="La Virginia"' in plantilla and "data:image/png;base64," in plantilla  # logo incrustado
-    for id_ in ["cabecera", "r-elegidos", "leyenda-lista", "sec-capas", "sec-simular"]:
+    for id_ in ["cabecera", "r-elegidos", "leyenda-lista", "capas-pop", "sec-simular"]:
         assert f'id="{id_}"' in plantilla
     assert 'position: "topright"' in plantilla                 # el zoom no queda debajo del panel
     assert "propio" in plantilla and "queda" in plantilla and "pct_kilos" in plantilla   # resumen por reemplazante
@@ -197,7 +209,7 @@ def test_plantilla_tiene_la_barra_de_filtros():
 
 def test_panel_tiene_pestanas_y_los_botones_de_reemplazos_quedan_fijos():
     plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
-    for id_ in ["tabs", "t-reemp", "t-capas", "t-simular"]:
+    for id_ in ["tabs", "t-reemp", "t-reest", "t-simular"]:
         assert f'id="{id_}"' in plantilla
     assert 'role="tablist"' in plantilla and 'role="tabpanel"' in plantilla and "ArrowRight" in plantilla
     assert "#reemp .acciones { position: sticky" in plantilla
