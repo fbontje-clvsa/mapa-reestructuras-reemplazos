@@ -22,6 +22,15 @@
   const TIPOS_MIN = new Set(["MINORISTA PLAZA", "MINORISTA CAMPA", "ESPECIAL"]);
   const TIPO_HORECA = "HORECA";
   const redondeo1 = (x) => Math.round(x * 10) / 10;
+  const cmpNum = (a, b) => (a < b ? -1 : a > b ? 1 : 0);   // sin restar: Infinity contra Infinity empata
+  const CRITERIOS = { cercania: "Cercanía", parejo_clientes: "Parejo en clientes", parejo_kilos: "Parejo en kilos",
+                      parejo_visitas: "Parejo en visitas", mismo_pct: "Mismo % de aumento", nivelar: "Nivelar carteras" };
+  const MEDIDAS = new Set(["clientes", "kilos", "visitas"]);
+  // Peso de un cliente en la medida del criterio.
+  const pesoDe = (c, m) => (m === "clientes" ? 1 : m === "kilos" ? c.kilos_12m || 0 : c.frec_visita || 0);
+  const fmtEs = (x, dec) => Number(x).toLocaleString("es-AR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  const fmtKm = (m) => Number(m / 1000).toLocaleString("es-AR", { maximumFractionDigits: 1 });
+  const fmtMedida = (x, m) => (m === "kilos" ? `${fmtEs(x, 1)} kg` : `${fmtEs(x, 0)} ${m}`);
 
   // El pool en arreglos planos, agrupado en celdas por legajo (una vez por cálculo), con senos y cosenos de
   // media latitud y media longitud ya calculados: la pasada por cliente no llama a funciones trigonométricas
@@ -183,6 +192,19 @@
     if (tope !== null && !(Number.isInteger(tope) && tope >= 1)) {
       throw new Error(`tope inválido: ${JSON.stringify(opciones.tope)} (tiene que ser un entero mayor o igual a 1)`);
     }
+    const criterio = opciones.criterio == null ? "cercania" : opciones.criterio;
+    if (!Object.prototype.hasOwnProperty.call(CRITERIOS, criterio)) {
+      throw new Error(`criterio inválido: ${JSON.stringify(opciones.criterio)} (opciones: ${Object.keys(CRITERIOS).join(", ")})`);
+    }
+    const medidaOp = opciones.medida == null ? "kilos" : opciones.medida;
+    if (!MEDIDAS.has(medidaOp)) throw new Error(`medida inválida: ${JSON.stringify(opciones.medida)} (clientes, kilos o visitas)`);
+    const radio = opciones.radio_m == null ? cfg.umbral_revisar_m : opciones.radio_m;
+    if (!(Number.isInteger(radio) && radio >= 1)) {
+      throw new Error(`radio inválido: ${JSON.stringify(opciones.radio_m)} (tiene que ser un entero de metros mayor o igual a 1)`);
+    }
+    // Medida en la que se empareja: la del nombre en los "parejo", la elegida en "mismo %" y "nivelar".
+    const m = criterio === "cercania" ? null : criterio.startsWith("parejo_") ? criterio.slice("parejo_".length) : medidaOp;
+    const etiqueta = criterio === "mismo_pct" || criterio === "nivelar" ? `${CRITERIOS[criterio]} (${m})` : CRITERIOS[criterio];
     const aus = new Set(ausentes);
     // reemplazantes: legajos habilitados para recibir clientes (null o ausente = todos los de la sucursal).
     const hab = opciones.reemplazantes == null ? null : new Set(opciones.reemplazantes);
@@ -231,54 +253,109 @@
     }
 
     const casos = deSuc.filter((c) => aus.has(c.legajo)).map(casoDe);
-    // Primero los casos más claros: los más pegados a su primer candidato.
-    const primera = (x) => (x.ranking.length ? x.dmin.get(x.ranking[0]) : Infinity);
-    casos.sort((x, y) => {
-      const dx = primera(x), dy = primera(y);
-      return (dx === dy ? 0 : dx < dy ? -1 : 1) || cmpStr(x.c.cliente, y.c.cliente);
-    });
+    if (criterio === "cercania") {
+      // Primero los casos más claros: los más pegados a su primer candidato.
+      const primera = (x) => (x.ranking.length ? x.dmin.get(x.ranking[0]) : Infinity);
+      casos.sort((x, y) => cmpNum(primera(x), primera(y)) || cmpStr(x.c.cliente, y.c.cliente));
+    } else {
+      // Primero los más pesados: repartir lo grande al principio deja el resultado más parejo.
+      const cercano = (x) => x.ranking.reduce((min, l) => Math.min(min, x.dmin.get(l)), Infinity);
+      casos.sort((x, y) => cmpNum(pesoDe(y.c, m), pesoDe(x.c, m)) || cmpNum(cercano(x), cercano(y))
+        || cmpStr(x.c.cliente, y.c.cliente));
+    }
 
     const carga = new Map();
     const lleno = (l) => tope !== null && (carga.get(l) || 0) >= tope;
+    const propias = carteraPropia(pool);
+    const propioDe = (l) => { const p = propias.get(l); return !p ? 0 : m === "clientes" ? p.n : m === "kilos" ? p.kilos : p.visitas; };
+    const recibido = new Map();   // legajo -> suma de pesos recibidos en este cálculo (criterios parejos)
+
+    function sinReemplazo(caso) {
+      return {
+        legajo_reemplazo: "", reemplazo: "", tipo_reemplazo: "", segundo_legajo: "", segundo_vendedor: "",
+        dist_reemplazo_m: null, confianza: "SIN REEMPLAZO",
+        motivo: caso.ranking.length ? `todos los candidatos llegaron al tope (${tope})`
+          : hab !== null ? "ningún reemplazante habilitado es compatible" : "sin otros vendedores compatibles en la sucursal",
+      };
+    }
+    function asignado(leg, seg, d, confianza, notas) {
+      carga.set(leg, (carga.get(leg) || 0) + 1);
+      return {
+        legajo_reemplazo: leg, reemplazo: info.get(leg).vendedor, tipo_reemplazo: info.get(leg).tipo,
+        segundo_legajo: seg || "", segundo_vendedor: seg ? info.get(seg).vendedor : "",
+        dist_reemplazo_m: Math.round(d), confianza, motivo: notas.join("; "),
+      };
+    }
+    function notaHoreca(caso, esHor) {
+      if (!caso.esTitularHoreca || esHor) return [];
+      return [caso.horeca.length ? `HORECA de ${caso.ciudad} sin cupo` : `sin HORECA en ${caso.ciudad || "ciudad desconocida"}`];
+    }
+
+    function porCercania(caso) {
+      const { ranking, dmin, votos, k } = caso;
+      const i = ranking.findIndex((l) => !lleno(l));
+      if (i < 0) return sinReemplazo(caso);
+      const leg = ranking[i];
+      const esHor = caso.horeca.includes(leg);
+      const notas = notaHoreca(caso, esHor);
+      if (i > 0) {
+        const nombres = ranking.slice(0, i).map((l) => info.get(l).vendedor).join(", ");
+        notas.push(`${nombres} ${i > 1 ? "completos" : "completo"} (tope ${tope}); ${i + 1}º candidato`);
+      }
+      if (esHor) notas.push(`HORECA atiende ${caso.ciudad} (${caso.cuentaHor.get(leg)} clientes)`);
+      else notas.push(votos.has(leg) ? `${votos.get(leg)} de ${k} clientes cercanos son de este vendedor`
+                                     : "sin candidato cercano con cupo; vendedor con cliente más cercano");
+      const d = dmin.get(leg);
+      return asignado(leg, ranking[i + 1], d, d > cfg.umbral_revisar_m ? "REVISAR" : "OK", notas);
+    }
+
+    // Criterios parejos: entre los elegibles con cupo gana el más atrasado; empata el más cercano y después el legajo.
+    // Elegibles: los HORECA de la ciudad (sin radio, la regla HORECA es por ciudad); si no hay con cupo, los minoristas
+    // con un cliente dentro del radio; si tampoco, el compatible con cupo más cercano (fallback, siempre REVISAR).
+    function porReparto(caso) {
+      const peso = pesoDe(caso.c, m);
+      const atraso = (l) => {
+        const r = recibido.get(l) || 0;
+        if (criterio === "mismo_pct") { const p = propioDe(l); return p > 0 ? (r + peso) / p : Infinity; }
+        if (criterio === "nivelar") return propioDe(l) + r;
+        return r;
+      };
+      const porDist = (a, b) => cmpNum(caso.dmin.get(a), caso.dmin.get(b)) || cmpStr(a, b);
+      const minoristas = caso.ranking.filter((l) => !caso.horeca.includes(l));
+      const grupos = [{ esHor: true, ls: caso.horeca },
+                      { esHor: false, ls: minoristas.filter((l) => caso.dmin.get(l) <= radio) }];
+      let orden = null, esHor = false, fallback = false;
+      for (const g of grupos) {
+        const con = g.ls.filter((l) => !lleno(l));
+        if (con.length) { orden = con.sort((a, b) => cmpNum(atraso(a), atraso(b)) || porDist(a, b)); esHor = g.esHor; break; }
+      }
+      if (!orden) {
+        orden = caso.ranking.filter((l) => !lleno(l)).sort(porDist);
+        if (!orden.length) return sinReemplazo(caso);
+        fallback = true;
+      }
+      const leg = orden[0];
+      const r = recibido.get(leg) || 0, p = propioDe(leg);
+      const notas = notaHoreca(caso, esHor);
+      const donde = esHor ? `entre los HORECA de ${caso.ciudad}` : `dentro de ${fmtKm(radio)} km`;
+      if (fallback) notas.push(`nadie con cupo dentro de ${fmtKm(radio)} km; vendedor con cliente más cercano`);
+      else if (criterio === "mismo_pct") {
+        notas.push(p > 0 ? `mismo % de aumento en ${m}: queda +${fmtEs((100 * (r + peso)) / p, 1)} %`
+                         : `mismo % de aumento en ${m}: sin cartera hoy`);
+      } else if (criterio === "nivelar") notas.push(`nivelar en ${m}: cartera más chica ${donde} (${fmtMedida(p + r, m)})`);
+      else notas.push(`parejo en ${m}: el que menos había recibido ${donde} (${fmtMedida(r, m)})`);
+      recibido.set(leg, r + peso);
+      const d = caso.dmin.get(leg);
+      return asignado(leg, orden[1], d, fallback || d > cfg.umbral_revisar_m ? "REVISAR" : "OK", notas);
+    }
+
     const filas = casos.map((caso) => {
-      const { c, ranking, dmin, votos, k } = caso;
-      const fila = {
+      const { c } = caso;
+      const fila = Object.assign({
         cliente: c.cliente, nombre: c.nombre, calle: c.calle, ciudad: c.ciudad, zona: c.zona, lat: c.lat, lon: c.lon,
         kilos_12m: c.kilos_12m || 0, frec_visita: c.frec_visita || 0,
         legajo_titular: c.legajo, titular: c.vendedor, tipo_titular: c.tipo, candidatos: caso.candidatos,
-      };
-      const i = ranking.findIndex((l) => !lleno(l));
-      if (i < 0) {
-        Object.assign(fila, {
-          legajo_reemplazo: "", reemplazo: "", tipo_reemplazo: "", segundo_legajo: "", segundo_vendedor: "",
-          dist_reemplazo_m: null, confianza: "SIN REEMPLAZO",
-          motivo: ranking.length ? `todos los candidatos llegaron al tope (${tope})`
-            : hab !== null ? "ningún reemplazante habilitado es compatible" : "sin otros vendedores compatibles en la sucursal",
-        });
-      } else {
-        const leg = ranking[i];
-        carga.set(leg, (carga.get(leg) || 0) + 1);
-        const esHor = caso.horeca.includes(leg);
-        const notas = [];
-        if (caso.esTitularHoreca && !esHor) {
-          notas.push(caso.horeca.length ? `HORECA de ${caso.ciudad} sin cupo` : `sin HORECA en ${caso.ciudad || "ciudad desconocida"}`);
-        }
-        if (i > 0) {
-          const nombres = ranking.slice(0, i).map((l) => info.get(l).vendedor).join(", ");
-          notas.push(`${nombres} ${i > 1 ? "completos" : "completo"} (tope ${tope}); ${i + 1}º candidato`);
-        }
-        if (esHor) notas.push(`HORECA atiende ${caso.ciudad} (${caso.cuentaHor.get(leg)} clientes)`);
-        else notas.push(votos.has(leg) ? `${votos.get(leg)} de ${k} clientes cercanos son de este vendedor`
-                                       : "sin candidato cercano con cupo; vendedor con cliente más cercano");
-        const seg = ranking[i + 1] || "";
-        const d = dmin.get(leg);
-        Object.assign(fila, {
-          legajo_reemplazo: leg, reemplazo: info.get(leg).vendedor, tipo_reemplazo: info.get(leg).tipo,
-          segundo_legajo: seg, segundo_vendedor: seg ? info.get(seg).vendedor : "",
-          dist_reemplazo_m: Math.round(d), confianza: d > cfg.umbral_revisar_m ? "REVISAR" : "OK",
-          motivo: notas.join("; "),
-        });
-      }
+      }, criterio === "cercania" ? porCercania(caso) : porReparto(caso), { criterio: etiqueta });
       // Lo que propuso el cálculo: un cambio manual se compara contra esto y puede volver a esto.
       return Object.assign(fila, {
         propuesto_legajo: fila.legajo_reemplazo, propuesto_vendedor: fila.reemplazo, propuesto_tipo: fila.tipo_reemplazo,
@@ -288,8 +365,8 @@
     });
     filas.sort((a, b) => cmpStr(a.titular, b.titular) || cmpStr(a.zona, b.zona) || cmpStr(a.nombre, b.nombre)
       || cmpStr(a.cliente, b.cliente));
-    const propias = carteraPropia(pool);
-    return { filas, propias, resumen: resumir(filas, tope, propias) };
+    return { filas, propias, resumen: resumir(filas, tope, propias),
+             criterio: { clave: criterio, medida: m, radio_m: criterio === "cercania" ? null : radio, etiqueta } };
   }
 
   // Cambio manual del reemplazo de un cliente (solo entre sus candidatos compatibles). Elegir de nuevo al
@@ -314,7 +391,7 @@
 
   const COLUMNAS_CSV = ["cliente", "nombre", "calle", "ciudad", "zona", "kilos_ult12m", "frec_visita",
     "legajo_titular", "titular", "tipo_titular", "legajo_reemplazo", "reemplazo", "tipo_reemplazo",
-    "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m", "confianza", "motivo"];
+    "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m", "confianza", "motivo", "criterio"];
 
   // Códigos (empiezan con 0: 0300005244): van como ="..." para que Excel no les borre los ceros de adelante.
   const CODIGOS = new Set(["cliente", "zona", "legajo_titular", "legajo_reemplazo", "segundo_legajo"]);

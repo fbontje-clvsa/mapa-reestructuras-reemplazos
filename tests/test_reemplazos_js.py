@@ -4,6 +4,7 @@ import json
 import random
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -26,11 +27,11 @@ def grupo(prefijo, legajo, lat, lon, n, **kw):
 
 
 def correr(tmp_path, clientes, ausentes, tope=None, cfg=CFG, sucursal="Rosario", check=True, cambios=None,
-           reemplazantes=None):
+           reemplazantes=None, **extra):
     p = tmp_path / "entrada.json"
     p.write_text(json.dumps(dict(clientes=clientes, cfg=cfg,
                                  opciones=dict(sucursal=sucursal, ausentes=ausentes, tope=tope,
-                                               reemplazantes=reemplazantes),
+                                               reemplazantes=reemplazantes, **extra),
                                  cambios=cambios or [])),
                  encoding="utf-8")
     out = subprocess.run(["node", str(JS), str(p)], capture_output=True, text=True, encoding="utf-8")
@@ -206,7 +207,8 @@ def test_tope_invalido_es_error(tmp_path, tope):
 
 
 ENCABEZADO = ("cliente;nombre;calle;ciudad;zona;kilos_ult12m;frec_visita;legajo_titular;titular;tipo_titular;"
-              "legajo_reemplazo;reemplazo;tipo_reemplazo;segundo_legajo;segundo_vendedor;dist_reemplazo_m;confianza;motivo")
+              "legajo_reemplazo;reemplazo;tipo_reemplazo;segundo_legajo;segundo_vendedor;dist_reemplazo_m;confianza;motivo;"
+              "criterio")
 
 
 def test_csv_con_bom_separador_y_escapes(tmp_path):
@@ -218,6 +220,7 @@ def test_csv_con_bom_separador_y_escapes(tmp_path):
     assert csv.startswith("\ufeff" + ENCABEZADO + "\r\n")
     lineas = csv[1:].split("\r\n")
     assert len(lineas) == 5 and lineas[-1] == ""           # encabezado + 3 filas + salto final
+    assert all(l.endswith(";Cercanía") for l in lineas[1:4])
     # Códigos como ="..." (Excel no les borra los ceros) y kilos con coma decimal.
     assert lineas[1].startswith('="a1";"BAR ""EL; PUNTO""";CALLE a1;ROSARIO;="Z1";1234,6;3;="A";VA;MINORISTA PLAZA;="X";VX;')
     sin = lineas[2].split(";")
@@ -337,3 +340,106 @@ def test_sin_habilitados_compatibles_queda_sin_reemplazo(tmp_path):
     assert all(f["confianza"] == "SIN REEMPLAZO" and f["motivo"] == "ningún reemplazante habilitado es compatible"
                for f in r["filas"])
     assert r["resumen"]["cargas"] == [] and r["resumen"]["sinReemplazo"] == 3
+
+
+def cuenta(r):
+    return Counter(f["legajo_reemplazo"] for f in r["filas"])
+
+
+def _caso_parejo():
+    # X, Y y Z cerca de los 9 clientes de A (X a ~110 m, Y a ~890 m, Z a ~1,7 km): por cercanía todo va a X.
+    return (grupo("X", "X", -32.951, -60.650, 3) + grupo("Y", "Y", -32.958, -60.650, 3)
+            + grupo("Z", "Z", -32.965, -60.650, 3)
+            + [cli(f"a{i}", -32.950, -60.650 + i * 0.0002, "A") for i in range(9)])
+
+
+def test_cercania_explicita_es_igual_a_no_elegir_criterio(tmp_path):
+    assert correr(tmp_path, _caso_tope(), ["A"], tope=2, criterio="cercania") == correr(tmp_path, _caso_tope(), ["A"], tope=2)
+
+
+def test_parejo_en_clientes_reparte_igual(tmp_path):
+    assert cuenta(correr(tmp_path, _caso_parejo(), ["A"])) == {"X": 9}
+    r = correr(tmp_path, _caso_parejo(), ["A"], criterio="parejo_clientes")
+    assert cuenta(r) == {"X": 3, "Y": 3, "Z": 3}
+    assert all(f["criterio"] == "Parejo en clientes" for f in r["filas"])
+    assert all(f["motivo"].startswith("parejo en clientes: el que menos había recibido dentro de 5 km (") for f in r["filas"])
+    assert r["criterio"] == {"clave": "parejo_clientes", "medida": "clientes", "radio_m": 5000, "etiqueta": "Parejo en clientes"}
+
+
+def test_parejo_en_kilos_reparte_primero_el_grande_y_compensa_con_los_chicos(tmp_path):
+    base = (grupo("X", "X", -32.951, -60.650, 3) + grupo("Y", "Y", -32.958, -60.650, 3)
+            + [cli("g", -32.950, -60.650, "A", kilos=900.0)]
+            + [cli(f"c{i}", -32.950, -60.650 + (i + 1) * 0.0002, "A", kilos=100.0) for i in range(6)])
+    r = correr(tmp_path, base, ["A"], criterio="parejo_kilos")
+    por = {f["cliente"]: f["legajo_reemplazo"] for f in r["filas"]}
+    assert por["g"] == "X" and all(por[f"c{i}"] == "Y" for i in range(6))     # 900 kg contra 600 kg
+    kilos = {c["legajo"]: c["kilos"] for c in r["resumen"]["cargas"]}
+    assert abs(kilos["X"] - kilos["Y"]) < 900                                  # la diferencia es menor que el más grande
+    g = next(f for f in r["filas"] if f["cliente"] == "g")
+    assert g["motivo"] == "parejo en kilos: el que menos había recibido dentro de 5 km (0,0 kg)"
+    c0 = next(f for f in r["filas"] if f["cliente"] == "c0")
+    assert c0["segundo_legajo"] == "X"
+
+
+def test_mismo_porcentaje_da_mas_al_que_tiene_mas(tmp_path):
+    base = (grupo("X", "X", -32.951, -60.650, 10, kilos=100.0)                 # 1.000 kg hoy
+            + grupo("Y", "Y", -32.958, -60.650, 5, kilos=100.0)                # 500 kg hoy
+            + [cli(f"a{i}", -32.950, -60.650 + i * 0.0002, "A", kilos=50.0) for i in range(6)])
+    r = correr(tmp_path, base, ["A"], criterio="mismo_pct", medida="kilos")
+    assert cuenta(r) == {"X": 4, "Y": 2}                                       # los dos suben 20 %
+    assert all(f["criterio"] == "Mismo % de aumento (kilos)" for f in r["filas"])
+    assert all(f["motivo"].startswith("mismo % de aumento en kilos: queda +") for f in r["filas"])
+
+
+def test_nivelar_le_da_primero_al_de_cartera_mas_chica(tmp_path):
+    base = (grupo("X", "X", -32.951, -60.650, 10, kilos=100.0)                 # 1.000 kg, el más cercano
+            + grupo("Y", "Y", -32.958, -60.650, 2, kilos=100.0)                # 200 kg
+            + [cli(f"a{i}", -32.950, -60.650 + i * 0.0002, "A", kilos=100.0) for i in range(4)])
+    r = correr(tmp_path, base, ["A"], criterio="nivelar")                      # medida por defecto: kilos
+    assert cuenta(r) == {"Y": 4}
+    assert r["filas"][0]["criterio"] == "Nivelar carteras (kilos)"
+    assert all(f["motivo"].startswith("nivelar en kilos: cartera más chica dentro de 5 km (") for f in r["filas"])
+
+
+def test_radio_deja_afuera_a_los_lejanos_y_sin_nadie_adentro_va_al_mas_cercano_para_revisar(tmp_path):
+    base = (grupo("X", "X", -32.951, -60.650, 3) + grupo("Z", "Z", -33.050, -60.650, 3)   # Z a ~11 km
+            + [cli(f"a{i}", -32.950, -60.650 + i * 0.0002, "A") for i in range(4)])
+    assert cuenta(correr(tmp_path, base, ["A"], criterio="parejo_clientes")) == {"X": 4}
+    r = correr(tmp_path, base, ["A"], criterio="parejo_clientes", radio_m=100)          # X queda a más de 100 m
+    assert cuenta(r) == {"X": 4}
+    assert all(f["confianza"] == "REVISAR"
+               and f["motivo"] == "nadie con cupo dentro de 0,1 km; vendedor con cliente más cercano" for f in r["filas"])
+
+
+def test_parejo_respeta_el_tope(tmp_path):
+    r = correr(tmp_path, _caso_parejo(), ["A"], tope=2, criterio="parejo_clientes")
+    assert cuenta(r) == {"X": 2, "Y": 2, "Z": 2, "": 3}
+    assert sum(f["motivo"] == "todos los candidatos llegaron al tope (2)" for f in r["filas"]) == 3
+
+
+def test_titular_horeca_se_reparte_parejo_entre_los_horeca_de_su_ciudad_sin_radio(tmp_path):
+    base = (grupo("H1", "H1", -32.951, -60.650, 3, tipo="HORECA")
+            + grupo("H2", "H2", -33.050, -60.650, 3, tipo="HORECA")            # misma ciudad, a ~11 km
+            + grupo("P", "P", -32.950, -60.651, 3)
+            + [cli(f"h{i}", -32.950, -60.650 + i * 0.0002, "HA", tipo="HORECA") for i in range(4)])
+    r = correr(tmp_path, base, ["HA"], criterio="parejo_clientes")
+    assert cuenta(r) == {"H1": 2, "H2": 2}
+    assert all("entre los HORECA de ROSARIO" in f["motivo"] for f in r["filas"])
+
+
+def test_csv_trae_el_criterio(tmp_path):
+    csv = correr(tmp_path, _caso_parejo(), ["A"], criterio="parejo_kilos")["csv"]
+    lineas = csv[1:].split("\r\n")
+    assert lineas[0].endswith(";criterio") and all(l.endswith(";Parejo en kilos") for l in lineas[1:-1])
+
+
+@pytest.mark.parametrize("extra, error", [
+    (dict(criterio="al_azar"), "criterio inválido"),
+    (dict(criterio="nivelar", medida="litros"), "medida inválida"),
+    (dict(criterio="parejo_kilos", radio_m=0), "radio inválido"),
+    (dict(criterio="parejo_kilos", radio_m=2.5), "radio inválido"),
+    (dict(criterio="parejo_kilos", radio_m="5"), "radio inválido"),
+])
+def test_opciones_de_criterio_invalidas_son_error(tmp_path, extra, error):
+    out = correr(tmp_path, _caso_tope(), ["A"], check=False, **extra)
+    assert out.returncode != 0 and error in out.stderr
