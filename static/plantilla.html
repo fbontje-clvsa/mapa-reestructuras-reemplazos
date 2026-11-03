@@ -471,7 +471,7 @@ const DATOS = __DATOS__;
   }
   function aplicarFiltros() {
     actualizarPastillas();
-    dibujar(sucursalActual, !reemp);   // reencuadra sobre lo que queda, salvo con un cálculo de reemplazos en pantalla
+    dibujar(sucursalActual, !(reemp && !enReestructura));   // reencuadra sobre lo que queda, salvo con un cálculo de reemplazos a la vista (en Reestructura no se ve)
   }
   function ubicarPop(boton) {
     const pop = document.getElementById("f-pop"), cont = document.getElementById("filtros");
@@ -740,6 +740,7 @@ const DATOS = __DATOS__;
   function moverA(codigos, destino, como, reabrirCliente) {
     const n = RE.mover(escDe(sucursalActual), porSuc.get(sucursalActual) || [], codigos, destino, como);
     reReabrir = reabrirCliente || null;
+    if (n) guardarEscenario(sucursalActual);
     if (n || reabrirCliente) refrescarReestructura(false);
     return n;
   }
@@ -831,12 +832,13 @@ const DATOS = __DATOS__;
       x.className = "chip-x";
       x.textContent = "×";
       x.setAttribute("aria-label", `Deshacer el movimiento de ${o.nombre}`);
-      x.onclick = () => { RE.quitar(escn, o.cliente); refrescarReestructura(false); };
+      x.onclick = () => { RE.quitar(escn, o.cliente); guardarEscenario(sucursalActual); refrescarReestructura(false); };
       fila.appendChild(x);
       lista.appendChild(fila);
     }
   }
   const claveGuardado = (suc) => "gdt-reestructura:" + suc;
+  // Se llama solo cuando el escenario cambia: cargar o cambiar de sucursal nunca borra lo guardado.
   function guardarEscenario(suc) {
     try {
       const escn = escDe(suc);
@@ -861,13 +863,13 @@ const DATOS = __DATOS__;
         !confirm(`Hay una reestructura de ${suc} guardada con datos del ${g.generado}. ¿Aplicarla a los datos actuales?`)) return;
     const r = RE.desdeGuardado(g, porSuc.get(suc) || [], suc);
     RE.aplicar(escDe(suc), porSuc.get(suc) || [], r.movimientos);
+    guardarEscenario(suc);
     mostrarAvisos(r.avisos);
   }
   function refrescarReestructura(encuadrar) {
     const escn = escDe(sucursalActual);
     reInd = escn.movimientos.size ? RE.indicadores(porSuc.get(sucursalActual) || [], V, escn, cfg) : null;
     if (reVendedor && !(reInd && reInd.afectados.includes(reVendedor))) reVendedor = null;
-    guardarEscenario(sucursalActual);
     panelReestructura();
     dibujar(sucursalActual, encuadrar);
   }
@@ -875,6 +877,7 @@ const DATOS = __DATOS__;
     const n = escDe(sucursalActual).movimientos.size;
     if (!n || !confirm(`Se descartan ${fmtN(n)} movimientos de ${sucursalActual}. ¿Continuar?`)) return;
     escenarios.set(sucursalActual, RE.nuevoEscenario(sucursalActual));
+    guardarEscenario(sucursalActual);
     mostrarAvisos([]);
     refrescarReestructura(false);
   });

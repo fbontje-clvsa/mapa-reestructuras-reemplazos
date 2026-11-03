@@ -100,6 +100,16 @@ def test_plantilla_tiene_la_reestructura():
     assert "<script>__REESTRUCTURA_JS__</script>" in plantilla
 
 
+def test_refrescar_no_guarda_y_los_cambios_si():
+    """Cargar o cambiar de sucursal no puede borrar lo guardado: solo guardan los cambios reales."""
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8").replace("\r\n", "\n")
+    def cuerpo(nombre):
+        i = plantilla.index(f"function {nombre}(")
+        return plantilla[i:plantilla.index("\n  }\n", i)]
+    assert "guardarEscenario(" not in cuerpo("refrescarReestructura")
+    assert "guardarEscenario(" in cuerpo("moverA") and "guardarEscenario(" in cuerpo("restaurarEscenario")
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="requiere node")
 def test_script_de_la_plantilla_es_js_valido(tmp_path):
     """Chequeo de sintaxis del script principal (el último <script>) sin abrir un navegador."""
