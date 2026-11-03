@@ -5,6 +5,7 @@
 (function (root) {
   const esNode = typeof module !== "undefined" && module.exports;
   const { haversineM } = esNode ? require("./asignador.js") : root.GDT;
+  const REEMP = esNode ? require("./reemplazos.js") : root.GDT_REEMPLAZOS;   // helpers de celdas CSV para Excel
 
   const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const cmpNum = cmpStr;   // sin restar: Infinity contra Infinity empata
@@ -175,7 +176,113 @@
     return adentro;
   }
 
-  const API = { nuevoEscenario, titularVigente, mover, quitar, destinos, grupos, indicadores, contornos, puntoEnPoligono };
+  const COLUMNAS_CSV = ["cliente", "nombre", "calle", "ciudad", "zona", "kilos_ult12m", "frec_visita",
+    "legajo_origen", "vendedor_origen", "legajo_destino", "vendedor_destino", "como"];
+  const CODIGOS = new Set(["cliente", "zona", "legajo_origen", "legajo_destino"]);
+  const COMOS = new Set(["clic", "area", "zona"]);
+
+  // Mismo formato que el CSV de reemplazos: ";", UTF-8 con BOM, códigos como ="..." y kilos con coma decimal.
+  function escenarioCSV(esc, clientesSuc, vendedores) {
+    const nombre = (l) => (vendedores[l] || {}).nombre || "";
+    const filas = clientesSuc.filter((c) => esc.movimientos.has(c.cliente)).map((c) => {
+      const m = esc.movimientos.get(c.cliente);
+      return { cliente: c.cliente, nombre: c.nombre, calle: c.calle, ciudad: c.ciudad, zona: c.zona,
+               kilos_12m: c.kilos_12m, frec_visita: c.frec_visita, legajo_origen: c.legajo, vendedor_origen: nombre(c.legajo),
+               legajo_destino: m.destino, vendedor_destino: nombre(m.destino), como: m.como };
+    });
+    filas.sort((a, b) => cmpStr(a.vendedor_origen, b.vendedor_origen) || cmpStr(a.zona, b.zona) || cmpStr(a.nombre, b.nombre)
+      || cmpStr(a.cliente, b.cliente));
+    const celdaDe = (f, col) => (col === "kilos_ult12m" ? REEMP.kilosCSV(f.kilos_12m)
+      : col === "frec_visita" ? REEMP.enteroCSV(f.frec_visita)
+      : CODIGOS.has(col) ? REEMP.celdaCodigo(f[col]) : REEMP.celda(f[col]));
+    const lineas = [COLUMNAS_CSV.join(";")].concat(filas.map((f) => COLUMNAS_CSV.map((c) => celdaDe(f, c)).join(";")));
+    return "\ufeff" + lineas.join("\r\n") + "\r\n";
+  }
+
+  // CSV con ";" y comillas dobles; descarta las filas vacías.
+  function parsearCSV(texto) {
+    const s = texto.replace(/^\ufeff/, "");
+    const filas = [];
+    let fila = [], campo = "", comillas = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (comillas) {
+        if (ch !== '"') campo += ch;
+        else if (s[i + 1] === '"') { campo += '"'; i++; }
+        else comillas = false;
+      } else if (ch === '"') comillas = true;
+      else if (ch === ";") { fila.push(campo); campo = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && s[i + 1] === "\n") i++;
+        fila.push(campo); filas.push(fila); fila = []; campo = "";
+      } else campo += ch;
+    }
+    if (campo !== "" || fila.length) { fila.push(campo); filas.push(fila); }
+    return filas.filter((f) => f.some((x) => x.trim() !== ""));
+  }
+
+  // ="0300" -> 0300; y para comparar, sin ceros adelante (Excel suele borrarlos al guardar).
+  const sinIgual = (v) => String(v == null ? "" : v).trim().replace(/^=/, "");
+  const normal = (v) => sinIgual(v).replace(/^0+(?=.)/, "");
+
+  // Valida movimientos contra la base actual: el cliente tiene que estar en la sucursal, seguir siendo del mismo
+  // titular y el destino tiene que ser vendedor de la sucursal. Devuelve los códigos tal como están en la base.
+  function validar(entradas, clientesSuc, sucursal) {
+    const porCod = new Map(clientesSuc.map((c) => [normal(c.cliente), c]));
+    const legajos = new Map(clientesSuc.map((c) => [normal(c.legajo), c.legajo]));
+    const movimientos = [], avisos = [];
+    for (const { cliente, origen, destino, como } of entradas) {
+      const c = porCod.get(normal(cliente));
+      if (!c) { avisos.push(`cliente ${sinIgual(cliente)}: no está en ${sucursal}`); continue; }
+      if (normal(origen) !== normal(c.legajo)) {
+        avisos.push(`cliente ${c.cliente}: cambió de titular en la base (era ${sinIgual(origen)}, hoy ${c.legajo})`);
+        continue;
+      }
+      const dest = legajos.get(normal(destino));
+      if (!dest) { avisos.push(`cliente ${c.cliente}: el vendedor ${sinIgual(destino)} no es de ${sucursal}`); continue; }
+      movimientos.push([c.cliente, dest, COMOS.has(sinIgual(como)) ? sinIgual(como) : "clic"]);
+    }
+    return { movimientos, avisos };
+  }
+
+  function leerEscenarioCSV(texto, clientesSuc, sucursal) {
+    const [cab, ...filas] = parsearCSV(texto);
+    const col = new Map((cab || []).map((h, i) => [sinIgual(h).toLowerCase(), i]));
+    if (!["cliente", "legajo_origen", "legajo_destino"].every((h) => col.has(h))) {
+      throw new Error("el archivo no tiene las columnas cliente, legajo_origen y legajo_destino");
+    }
+    const de = (f, h) => (col.has(h) ? f[col.get(h)] : "");
+    return validar(filas.map((f) => ({ cliente: de(f, "cliente"), origen: de(f, "legajo_origen"),
+                                       destino: de(f, "legajo_destino"), como: de(f, "como") })), clientesSuc, sucursal);
+  }
+
+  function paraGuardar(esc, clientesSuc, generado) {
+    const movimientos = clientesSuc.filter((c) => esc.movimientos.has(c.cliente)).map((c) => {
+      const m = esc.movimientos.get(c.cliente);
+      return [c.cliente, c.legajo, m.destino, m.como];
+    });
+    return { generado, movimientos };
+  }
+
+  function desdeGuardado(obj, clientesSuc, sucursal) {
+    const lista = Array.isArray(obj && obj.movimientos) ? obj.movimientos : [];
+    return validar(lista.map(([cliente, origen, destino, como]) => ({ cliente, origen, destino, como })), clientesSuc, sucursal);
+  }
+
+  function aplicar(esc, clientesSuc, movimientos) {
+    let n = 0;
+    for (const [cliente, destino, como] of movimientos) n += mover(esc, clientesSuc, [cliente], destino, como);
+    return n;
+  }
+
+  function nombreArchivo(sucursal, fecha) {
+    const dos = (n) => String(n).padStart(2, "0");
+    const dia = `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}`;
+    return `reestructura_${String(sucursal).replace(/[^\p{L}\p{N}]+/gu, "_")}_${dia}.csv`;
+  }
+
+  const API = { nuevoEscenario, titularVigente, mover, quitar, destinos, grupos, indicadores, contornos, puntoEnPoligono,
+                escenarioCSV, leerEscenarioCSV, paraGuardar, desdeGuardado, aplicar, nombreArchivo, COLUMNAS_CSV };
   if (esNode) module.exports = API;
   else root.GDT_REESTRUCTURA = API;
 })(typeof self !== "undefined" ? self : this);

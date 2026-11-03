@@ -433,7 +433,8 @@
     return `reemplazos_${String(sucursal).replace(/[^\p{L}\p{N}]+/gu, "_")}_${dia}.csv`;
   }
 
-  const API = { calcularReemplazos, aplicarCambioManual, resumir, carteraPropia, filasCSV, nombreArchivo, COLUMNAS_CSV };
+  const API = { calcularReemplazos, aplicarCambioManual, resumir, carteraPropia, filasCSV, nombreArchivo, COLUMNAS_CSV,
+                celda, celdaCodigo, kilosCSV, enteroCSV };
   if (esNode) {
     module.exports = API;
     if (require.main === module) {

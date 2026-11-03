@@ -120,3 +120,55 @@ def test_punto_en_poligono():
     r = correr("salida([R.puntoEnPoligono(0.5, 0.5, D.q), R.puntoEnPoligono(1.5, 0.5, D.q), R.puntoEnPoligono(0.5, -0.1, D.q)])",
                q=cuadrado)
     assert r == [True, False, False]
+
+
+def test_csv_ida_y_vuelta_conserva_ceros():
+    base = BASE + [cli("0300005244", -32.951, -60.651, "A", zona="0700", kilos=1234.56, frec=3, nombre='BAR "EL; PUNTO"')]
+    r = correr("""const e = R.nuevoEscenario("Rosario"); R.mover(e, D.c, ["0300005244", "b0"], "C", "area");
+      const csv = R.escenarioCSV(e, D.c, D.v);
+      salida({ csv, leido: R.leerEscenarioCSV(csv, D.c, "Rosario") });""", c=base, v=V)
+    assert r["csv"].startswith("\ufeff") and r["csv"].endswith("\r\n")
+    lineas = r["csv"][1:].split("\r\n")
+    assert lineas[0] == ("cliente;nombre;calle;ciudad;zona;kilos_ult12m;frec_visita;legajo_origen;vendedor_origen;"
+                         "legajo_destino;vendedor_destino;como")
+    assert lineas[1] == '="0300005244";"BAR ""EL; PUNTO""";CALLE 0300005244;ROSARIO;="0700";1234,6;3;="A";Ana;="C";Ceci;area'
+    assert lineas[2].startswith('="b0";') and len(lineas) == 4
+    assert sorted(r["leido"]["movimientos"]) == [["0300005244", "C", "area"], ["b0", "C", "area"]]
+    assert r["leido"]["avisos"] == []
+
+
+def test_leer_csv_acepta_codigos_sin_ceros_y_avisa_lo_que_no_aplica():
+    base = BASE + [cli("0300005244", -32.951, -60.651, "A")]
+    texto = ("\ufeffcliente;legajo_origen;legajo_destino;como\r\n"
+             "300005244;A;B;clic\r\n"           # Excel le borró los ceros: igual se reconoce
+             "zz;A;B;clic\r\n"                  # no existe
+             "a1;B;C;clic\r\n"                  # hoy es de A, no de B
+             "a2;A;Q;clic\r\n"                  # Q no es de la sucursal
+             '="a3";="A";="C";otra\r\n'         # "como" desconocido: clic
+             "\r\n")
+    r = correr('salida(R.leerEscenarioCSV(D.t, D.c, "Rosario"))', c=base, t=texto)
+    assert r["movimientos"] == [["0300005244", "B", "clic"], ["a3", "C", "clic"]]
+    assert r["avisos"] == ["cliente zz: no está en Rosario",
+                           "cliente a1: cambió de titular en la base (era B, hoy A)",
+                           "cliente a2: el vendedor Q no es de Rosario"]
+
+
+def test_leer_csv_sin_las_columnas_es_error():
+    r = correr("""try { R.leerEscenarioCSV("a;b\\r\\n1;2\\r\\n", D.c, "Rosario"); salida("sin error"); }
+                  catch (err) { salida(err.message); }""", c=BASE)
+    assert "cliente, legajo_origen y legajo_destino" in r
+
+
+def test_guardado_ida_y_vuelta_y_aplicar():
+    r = correr("""const e = R.nuevoEscenario("Rosario"); R.mover(e, D.c, ["a0"], "B", "zona");
+      const g = JSON.parse(JSON.stringify(R.paraGuardar(e, D.c, "2026-11-03")));
+      const l = R.desdeGuardado(g, D.c, "Rosario");
+      const otro = R.nuevoEscenario("Rosario"); const n = R.aplicar(otro, D.c, l.movimientos);
+      salida({ g, l, n, movs: [...otro.movimientos] });""", c=BASE)
+    assert r["g"] == {"generado": "2026-11-03", "movimientos": [["a0", "A", "B", "zona"]]}
+    assert r["l"] == {"movimientos": [["a0", "B", "zona"]], "avisos": []}
+    assert r["n"] == 1 and r["movs"] == [["a0", {"destino": "B", "como": "zona"}]]
+
+
+def test_nombre_de_archivo():
+    assert correr('salida(R.nombreArchivo("Bahía Blanca", new Date(2026, 10, 3)))') == "reestructura_Bahía_Blanca_2026-11-03.csv"
