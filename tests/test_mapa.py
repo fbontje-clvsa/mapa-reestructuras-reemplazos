@@ -76,16 +76,28 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
     colores = [v["color"] for v in datos["vendedores"].values()]
     assert len(set(colores)) == 3                        # un color distinto por vendedor
     html = renderizar(datos, RAIZ / "static" / "plantilla.html", RAIZ / "static" / "asignador.js",
-                      RAIZ / "static" / "reemplazos.js", RAIZ / "static" / "filtros.js")
+                      RAIZ / "static" / "reemplazos.js", RAIZ / "static" / "filtros.js", RAIZ / "static" / "reestructura.js")
     assert "__DATOS__" not in html and "__ASIGNADOR_JS__" not in html and "__REEMPLAZOS_JS__" not in html
     assert "__FILTROS_JS__" not in html and "GDT_FILTROS" in html
+    assert "__REESTRUCTURA_JS__" not in html and "GDT_REESTRUCTURA" in html
     assert "crearAsignador" in html and "calcularReemplazos" in html and "L.map" in html and "PLAZA UNO" in html
     linea = html.split("const DATOS = ", 1)[1].split(";\n", 1)[0]
     assert "</script>" not in linea and "<\\/script>" in linea   # el </ va escapado
-    assert html.count("</script>") == 7                          # los 7 cierres de la plantilla
+    assert html.count("</script>") == 8                          # los 8 cierres de la plantilla
     assert "No se pudo cargar el mapa: hace falta conexión a internet" in html   # aviso sin Leaflet
     embebido = json.loads(linea, parse_constant=_sin_literales)  # estricto: sin NaN/Infinity
     assert embebido["clientes"]["Rosario"][1][5] == "BAR </script> S.A."
+
+
+def test_plantilla_tiene_la_reestructura():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    assert 'id="t-reest"' in plantilla and 'data-panel="sec-reest"' in plantilla
+    for id_ in ["sec-reest", "re-resumen", "re-movs", "re-movs-lista", "re-movs-n", "re-descartar", "re-avisos"]:
+        assert f'id="{id_}"' in plantilla
+    for f in ["titularVigente", "indicadores", "contornos", "destinos", "paraGuardar", "desdeGuardado"]:
+        assert f"RE.{f}(" in plantilla
+    assert "gdt-reestructura:" in plantilla and "localStorage" in plantilla
+    assert "<script>__REESTRUCTURA_JS__</script>" in plantilla
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="requiere node")

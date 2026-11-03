@@ -60,13 +60,14 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
                 poligonos=polis, grilla=gr, sin_coord=dict(sin_coord or {}), generado=date.today().isoformat())
 
 
-def renderizar(datos, plantilla_path, asignador_js_path, reemplazos_js_path, filtros_js_path):
+def renderizar(datos, plantilla_path, asignador_js_path, reemplazos_js_path, filtros_js_path, reestructura_js_path):
     plantilla = Path(plantilla_path).read_text(encoding="utf-8")
     js = Path(asignador_js_path).read_text(encoding="utf-8")
     js_reemp = Path(reemplazos_js_path).read_text(encoding="utf-8")
     js_filtros = Path(filtros_js_path).read_text(encoding="utf-8")
+    js_reest = Path(reestructura_js_path).read_text(encoding="utf-8")
     # "<\/" es JSON valido y evita que un nombre con "</script>" corte el bloque de datos.
     embebido = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return (plantilla.replace("__ASIGNADOR_JS__", js).replace("__REEMPLAZOS_JS__", js_reemp)
-            .replace("__FILTROS_JS__", js_filtros)
+            .replace("__FILTROS_JS__", js_filtros).replace("__REESTRUCTURA_JS__", js_reest)
             .replace("__DATOS__", embebido))

@@ -158,6 +158,21 @@
   .nota { margin-top: 4px; font-size: 11px; color: var(--muted); }
   .nota.alerta { color: var(--alerta); font-weight: 600; }
   .sin-coord { margin-top: 10px; font-size: 12px; color: var(--alerta); }
+  /* Reestructura: tablero antes → después */
+  #re-resumen:not(:empty) { margin-top: 12px; }
+  .re-descartar { margin-top: 10px; color: var(--muted); }
+  .re-descartar:hover:not(:disabled) { color: var(--alerta); background: #f7e4e4; }
+  .re-descartar:disabled { opacity: .45; cursor: default; }
+  table.cuenta td.sube { color: var(--navy); }
+  table.cuenta td.baja { color: var(--alerta); }
+  .re-ind { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-top: 4px; color: var(--muted); }
+  .re-ind b { color: var(--tinta); font-weight: 600; }
+  .re-ind .mejora { color: var(--ok); font-weight: 700; }
+  .re-ind .empeora { color: #b45309; font-weight: 700; }
+  .re-mov { display: flex; align-items: center; gap: 6px; padding: 5px 4px 5px 9px; font-size: 12px; }
+  .re-mov:nth-child(even) { background: var(--zebra); }
+  .re-mov span { flex: 1; min-width: 0; }
+  .re-mov small { color: var(--muted); }
 
   /* Leyenda flotante */
   #leyenda { position: absolute; right: 12px; bottom: 30px; z-index: 1000; width: 300px; max-height: 44vh;
@@ -258,6 +273,7 @@
   <nav id="tabs" role="tablist" aria-label="Secciones del panel">
     <button type="button" role="tab" id="t-reemp" data-panel="reemp" aria-selected="true" aria-controls="reemp">Reemplazos</button>
     <button type="button" role="tab" id="t-capas" data-panel="sec-capas" aria-selected="false" aria-controls="sec-capas" tabindex="-1">Capas</button>
+    <button type="button" role="tab" id="t-reest" data-panel="sec-reest" aria-selected="false" aria-controls="sec-reest" tabindex="-1">Reestructura</button>
     <button type="button" role="tab" id="t-simular" data-panel="sec-simular" aria-selected="false" aria-controls="sec-simular" tabindex="-1">Simular</button>
   </nav>
   <div id="cuerpo">
@@ -308,6 +324,17 @@
         <label class="fila"><input type="checkbox" id="c-HORECA"> Zonas HORECA</label>
       </div>
     </section>
+    <section id="sec-reest" class="tab" role="tabpanel" aria-labelledby="t-reest" hidden>
+      <div class="seccion">
+        <p class="ayuda">Pasá clientes de un vendedor a otro y seguí cómo quedan las carteras. Tocá un cliente para moverlo.</p>
+        <div id="re-herramientas"></div>
+        <div id="re-avisos" class="sin-coord" hidden></div>
+        <div id="re-resumen"></div>
+        <details id="re-movs" class="sub-det" hidden><summary>Movimientos <span id="re-movs-n" class="sub"></span></summary>
+          <div id="re-movs-lista" class="lista-v"></div></details>
+        <button type="button" class="enlace re-descartar" id="re-descartar" disabled>Descartar escenario</button>
+      </div>
+    </section>
     <section id="sec-simular" class="tab" role="tabpanel" aria-labelledby="t-simular" hidden>
       <div class="seccion">
         <label class="fila" style="margin-top:8px"><input type="checkbox" id="es-horeca"> Es bar / HORECA</label>
@@ -325,6 +352,7 @@
 <script>__ASIGNADOR_JS__</script>
 <script>__REEMPLAZOS_JS__</script>
 <script>__FILTROS_JS__</script>
+<script>__REESTRUCTURA_JS__</script>
 <script>
 const DATOS = __DATOS__;
 </script>
@@ -334,11 +362,18 @@ const DATOS = __DATOS__;
   const cfg = Object.assign({}, DATOS.config);
   const V = DATOS.vendedores;
   const todos = [];
-  for (const suc in DATOS.clientes) for (const c of DATOS.clientes[suc]) {
-    const v = V[c[2]];
-    todos.push({ lat: c[0], lon: c[1], legajo: c[2], vendedor: v.nombre, tipo: v.tipo, zona: c[3], sucursal: suc,
-                 ciudad: c[6] || "", nombre: c[5] || "", cliente: c[7] || "", calle: c[8] || "",
-                 kilos_12m: c[9] || 0, frec_visita: c[10] || 0 });
+  const porSuc = new Map();   // sucursal -> clientes como objetos, en el mismo orden que DATOS.clientes[suc]
+  for (const suc in DATOS.clientes) {
+    const lista = [];
+    for (const c of DATOS.clientes[suc]) {
+      const v = V[c[2]];
+      const o = { lat: c[0], lon: c[1], legajo: c[2], vendedor: v.nombre, tipo: v.tipo, zona: c[3], sucursal: suc,
+                  ciudad: c[6] || "", nombre: c[5] || "", cliente: c[7] || "", calle: c[8] || "",
+                  kilos_12m: c[9] || 0, frec_visita: c[10] || 0 };
+      todos.push(o);
+      lista.push(o);
+    }
+    porSuc.set(suc, lista);
   }
   const asignador = GDT.crearAsignador(todos, cfg);
 
@@ -365,6 +400,19 @@ const DATOS = __DATOS__;
   const fmtN = (x) => Number(x).toLocaleString("es-AR");
   const tipoCorto = (t) => t.replace("MINORISTA ", "");
   let topePrevio = "";          // texto previo del tope, para revertirlo si se cancela la confirmación
+  const RE = GDT_REESTRUCTURA;
+  const escenarios = new Map();   // sucursal -> escenario de reestructura (cambiar de sucursal no lo borra)
+  let enReestructura = false;     // pestaña Reestructura activa: solo ahí se ve el escenario
+  let reInd = null;               // indicadores del escenario vigente (null sin movimientos)
+  let reVendedor = null;          // legajo resaltado desde una tarjeta
+  let reReabrir = null;           // cliente cuyo popup se reabre después de moverlo
+  let dibujando = null;           // vértices del área en curso (Task 7), o null
+  const reMarc = new Map();       // cliente -> marcador (reestructura), para reabrir popups y para pruebas
+  const restaurados = new Set();  // sucursales cuyo escenario guardado ya se ofreció en esta sesión
+  function escDe(suc) {
+    if (!escenarios.has(suc)) escenarios.set(suc, RE.nuevoEscenario(suc));
+    return escenarios.get(suc);
+  }
   // Radio del punto según kilos 12m: raíz cuadrada (el área acompaña la venta), entre 2,5 y 7 px, calibrado
   // por sucursal al percentil 95 de los kilos positivos para que un cliente enorme no achique al resto.
   const RADIO_MIN = 2.5, RADIO_MAX = 7;
@@ -540,13 +588,19 @@ const DATOS = __DATOS__;
     sucursalActual = suc;
     for (const k in capas) capas[k].clearLayers();
     const cli = DATOS.clientes[suc] || [];
+    const objs = porSuc.get(suc) || [];
     calibrarRadio(cli);
     const bounds = L.latLngBounds([]);
-    const cubiertos = reemp ? reemp.ausentes : null;
+    // En la pestaña Reestructura no se muestra el cálculo de reemplazos: se ve el escenario sobre la cartera original.
+    const rp = enReestructura ? null : reemp;
+    const escn = enReestructura ? escDe(suc) : null;
+    const afect = escn && reInd ? new Set(reInd.afectados) : null;   // vendedores con la zona simulada
+    const cubiertos = rp ? rp.ausentes : null;
     // Todo va al mismo lienzo (renderer: lienzo) y en este orden: grilla, zonas y recién después los clientes.
     // Con dos lienzos el de arriba se queda con el mouse, y dentro de un lienzo gana lo dibujado último:
     // si las zonas fueran arriba, ni el tooltip ni el popup de un cliente abrirían.
-    for (const g of (DATOS.grilla[suc] || [])) {
+    // La grilla no se recalcula con la reestructura: con un escenario en pantalla no se dibuja.
+    if (!afect) for (const g of (DATOS.grilla[suc] || [])) {
       if (ocultos.has(g[2]) || (cubiertos && cubiertos.has(g[2])) || !F.vendedorPasa(filtros, V[g[2]])) continue;
       const v = V[g[2]];
       L.polygon(hexagono(g[0], g[1], cfg.hex_m), { renderer: lienzo, stroke: false, fillColor: v.color,
@@ -554,24 +608,59 @@ const DATOS = __DATOS__;
     }
     for (const p of (DATOS.poligonos[suc] || [])) {
       if (ocultos.has(p.legajo) || (cubiertos && cubiertos.has(p.legajo))) continue;   // la zona del ausente no compite
+      if (afect && afect.has(p.legajo)) continue;                                      // se redibuja abajo, simulada
       const v = V[p.legajo];
       if (!F.vendedorPasa(filtros, v)) continue;
       L.geoJSON(p.geometry, { renderer: lienzo, style: { color: v.color, weight: 1.5, fillColor: v.color, fillOpacity: 0.18 } })
         .bindTooltip(`<b>${v.nombre}</b><br>${tipoCorto(v.tipo)} · ${p.n} clientes`, { sticky: true })
         .addTo(capas[v.tipo]);
     }
-    for (const c of cli) {
-      if (ocultos.has(c[2]) || (cubiertos && cubiertos.has(c[2]))) continue;
-      const v = V[c[2]];
+    if (afect) {
+      const vig = new Map();
+      for (const o of objs) {
+        const t = RE.titularVigente(escn, o);
+        if (!afect.has(t)) continue;
+        if (!vig.has(t)) vig.set(t, []);
+        vig.get(t).push(o);
+      }
+      for (const [l, pts] of vig) {
+        const v = V[l];
+        if (ocultos.has(l) || !F.vendedorPasa(filtros, v)) continue;
+        for (const anillo of RE.contornos(pts, cfg.eps_agrupamiento_m)) {
+          L.polygon(anillo, { renderer: lienzo, color: v.color, weight: 2, dashArray: "6 4", fillColor: v.color, fillOpacity: 0.18 })
+            .bindTooltip(`<b>${v.nombre}</b><br>${tipoCorto(v.tipo)} · zona simulada · ${fmtN(pts.length)} clientes`, { sticky: true })
+            .addTo(capas[v.tipo]);
+        }
+      }
+    }
+    reMarc.clear();
+    let abrir = null;
+    for (let i = 0; i < cli.length; i++) {
+      const c = cli[i], o = objs[i];
+      const tit = escn ? RE.titularVigente(escn, o) : c[2];
+      if (ocultos.has(tit) || (cubiertos && cubiertos.has(tit))) continue;
+      const v = V[tit];
       if (!F.clientePasa(filtros, c, v)) continue;
       bounds.extend([c[0], c[1]]);
-      // Con un cálculo de reemplazos vigente, la cartera propia queda atenuada para que resalten los cubiertos.
-      L.circleMarker([c[0], c[1]], { renderer: lienzo, radius: radioDe(c[9] || 0), color: v.color, fillColor: v.color,
-        fillOpacity: reemp ? 0.15 : 0.85, opacity: reemp ? 0.25 : 1, weight: 0.5 })
-        .bindTooltip(tooltipCliente(c, v))
+      const movido = tit !== c[2];
+      // Atenuados: la cartera propia con un cálculo de reemplazos, o el resto con un vendedor resaltado en la reestructura.
+      const atenuar = !!rp || (escn && reVendedor && tit !== reVendedor);
+      const m = L.circleMarker([c[0], c[1]], { renderer: lienzo, radius: radioDe(c[9] || 0) + (movido ? 1 : 0),
+        color: movido ? "#0D1F6B" : v.color, fillColor: v.color, fillOpacity: atenuar ? 0.15 : 0.85, opacity: atenuar ? 0.25 : 1,
+        weight: movido ? 2 : 0.5, dashArray: movido ? "3 2" : null,
+        // Dibujando un área, los clientes no toman el clic (lo recibe el mapa para marcar vértices).
+        interactive: !dibujando, bubblingMouseEvents: !escn })
+        .bindTooltip(tooltipCliente(c, v) + (movido ? `<br>Movido desde ${V[c[2]].nombre}` : ""))
         .addTo(capas.clientes);
+      if (escn) {
+        m.bindPopup(() => popupMover(o), { maxWidth: 360 });
+        reMarc.set(o.cliente, m);
+        if (reReabrir === o.cliente) abrir = m;
+      }
     }
-    if (reemp) dibujarReemplazos(bounds);
+    if (abrir) abrir.openPopup();
+    reReabrir = null;
+    if (rp) dibujarReemplazos(bounds);
     if (encuadrar && bounds.isValid()) mapa.fitBounds(bounds.pad(0.05));
     leyenda(suc);
     estadoFiltros(suc, cli);
@@ -642,8 +731,158 @@ const DATOS = __DATOS__;
     dibujar(sucursalActual, false);
   }
 
+  // ---- Reestructura ------------------------------------------------------------------------------
+  const esHorecaT = (t) => t === "HORECA";
+  function opcionesDestino(select) {
+    select.innerHTML = "";
+    for (const l of legajosDe(sucursalActual)) select.add(new Option(`${V[l].nombre} · ${tipoCorto(V[l].tipo)}`, l));
+  }
+  function moverA(codigos, destino, como, reabrirCliente) {
+    const n = RE.mover(escDe(sucursalActual), porSuc.get(sucursalActual) || [], codigos, destino, como);
+    reReabrir = reabrirCliente || null;
+    if (n || reabrirCliente) refrescarReestructura(false);
+    return n;
+  }
+  function popupMover(o) {
+    const escn = escDe(sucursalActual), actual = RE.titularVigente(escn, o);
+    const div = document.createElement("div");
+    div.className = "popup";
+    const lugar = [o.calle, o.ciudad].filter(Boolean).join(" · ");
+    const titular = actual === o.legajo ? `Titular: <b>${esc(V[actual].nombre)}</b>`
+      : `Titular original: ${esc(V[o.legajo].nombre)} · ahora: <b>${esc(V[actual].nombre)}</b>`;
+    div.innerHTML = `<b>${esc(o.nombre)}</b> <span class="tt-cod">${esc(o.cliente)}</span>` + (lugar ? `<br>${esc(lugar)}` : "") +
+      `<br>${titular}<br>${fmtKg(o.kilos_12m)} kg/12m · frec. visita ${o.frec_visita} · zona ${esc(o.zona)}` +
+      '<div class="campo">Pasar a <small style="font-weight:400;color:#6B7280">· tocá un vendedor</small></div>';
+    const lista = document.createElement("div");
+    lista.className = "cands";
+    for (const d of RE.destinos(o, porSuc.get(sucursalActual) || [], escn)) {
+      const v = V[d.legajo], b = document.createElement("button");
+      b.type = "button";
+      const es = d.legajo === actual;
+      b.className = "cand" + (es ? " actual" : "");
+      const avisos = [];
+      if (esHorecaT(v.tipo) !== esHorecaT(V[o.legajo].tipo)) avisos.push("mezcla minorista y HORECA");
+      if (d.dist_m == null || d.dist_m > cfg.umbral_revisar_m) avisos.push(`sin clientes a menos de ${fmtN(cfg.umbral_revisar_m / 1000)} km`);
+      if (avisos.length) b.title = avisos.join(" · ");
+      b.innerHTML = `<span class="sw" style="background:${v.color}"></span><span>${avisos.length ? "⚠ " : ""}${esc(v.nombre)}</span>` +
+        (d.legajo === o.legajo && !es ? `<span class="cand-prop">original</span>` : "") +
+        `<small>${tipoCorto(v.tipo)}${d.dist_m == null ? "" : ` · ${fmtN(d.dist_m)} m`}</small>`;
+      if (!es) b.onclick = () => moverA([o.cliente], d.legajo, "clic", o.cliente);
+      lista.appendChild(b);
+    }
+    div.appendChild(lista);
+    return div;
+  }
+  const fmtPct = (x) => (x == null ? "—" : `${x > 0 ? "+" : ""}${fmtN(x)} %`);
+  const fmtKm = (x) => (x == null ? "—" : `${fmtN(x)} km`);
+  function filaCuenta(nombre, a, d, fmt) {
+    const dif = d - a, signo = dif > 0 ? "+" : "";
+    const pct = a ? ` (${signo}${fmtN(Math.round((1000 * dif) / a) / 10)} %)` : "";
+    return `<tr><td>${nombre}</td><td>${fmt(a)}</td><td>${fmt(d)}</td>` +
+      `<td class="${dif > 0 ? "sube" : dif < 0 ? "baja" : ""}">${signo}${fmt(dif)}${pct}</td></tr>`;
+  }
+  function panelReestructura() {
+    const cont = document.getElementById("re-resumen"), escn = escDe(sucursalActual);
+    const n = escn.movimientos.size;
+    document.getElementById("re-descartar").disabled = !n;
+    const descargar = document.getElementById("re-descargar");
+    if (descargar) descargar.disabled = !n;   // lo agrega la Task 7
+    const movs = document.getElementById("re-movs");
+    movs.hidden = !n;
+    document.getElementById("re-movs-n").textContent = n ? fmtN(n) : "";
+    if (!n) {
+      cont.innerHTML = `<p class="ayuda">Todavía no moviste clientes en ${esc(sucursalActual)}.</p>`;
+      document.getElementById("re-movs-lista").innerHTML = "";
+      return;
+    }
+    const t = reInd.totales;
+    cont.innerHTML = `<div class="total"><span class="ojal">Escenario</span>` +
+      `<div class="cifras"><b>${fmtN(t.movidos)}</b> clientes movidos · <b>${fmtKg(t.kilos)}</b> kg · <b>${fmtN(t.visitas)}</b> visitas · <b>${fmtN(t.vendedores)}</b> vendedores</div>` +
+      `<p class="ayuda" style="margin:0">La grilla de dominio no se recalcula con la reestructura: queda apagada mientras haya movimientos. Las zonas punteadas son simuladas.</p></div>`;
+    const dk = (l) => reInd.por[l].despues.kilos - reInd.por[l].antes.kilos;
+    const orden = reInd.afectados.slice().sort((a, b) => Math.abs(dk(b)) - Math.abs(dk(a)) || V[a].nombre.localeCompare(V[b].nombre));
+    for (const l of orden) {
+      const { antes: a, despues: d } = reInd.por[l], v = V[l];
+      const da = a.desvio.kilos, dd = d.desvio.kilos;
+      const clase = da == null || dd == null || Math.abs(dd) === Math.abs(da) ? "" : Math.abs(dd) < Math.abs(da) ? "mejora" : "empeora";
+      const div = document.createElement("div");
+      div.className = "carga" + (reVendedor === l ? " activa" : "");
+      div.innerHTML = `<div class="carga-cab"><span class="sw" style="background:${v.color}"></span>` +
+        `<span class="nombre">${esc(v.nombre)}</span><small>${tipoCorto(v.tipo)}</small></div>` +
+        `<table class="cuenta"><tr><th></th><th>antes</th><th>después</th><th>cambio</th></tr>` +
+        filaCuenta("clientes", a.n, d.n, fmtN) + filaCuenta("kg 12m", a.kilos, d.kilos, fmtKg) +
+        filaCuenta("visitas", a.visitas, d.visitas, fmtN) + `</table>` +
+        `<div class="re-ind"><span>Desvío vs promedio ${tipoCorto(v.tipo)} (kg)</span><b>${fmtPct(da)} → <span class="${clase}">${fmtPct(dd)}</span></b></div>` +
+        `<div class="re-ind"><span>Dispersión</span><b>${fmtKm(a.dispersion_km)} → ${fmtKm(d.dispersion_km)}</b></div>` +
+        (d.grupos > a.grupos ? `<div class="nota alerta">Cartera partida en ${d.grupos} grupos</div>` : "");
+      div.onclick = () => { reVendedor = reVendedor === l ? null : l; panelReestructura(); dibujar(sucursalActual, false); };
+      cont.appendChild(div);
+    }
+    const lista = document.getElementById("re-movs-lista");
+    lista.innerHTML = "";
+    for (const o of porSuc.get(sucursalActual) || []) {
+      const mv = escn.movimientos.get(o.cliente);
+      if (!mv) continue;
+      const fila = document.createElement("div");
+      fila.className = "re-mov";
+      fila.innerHTML = `<span><b>${esc(o.nombre)}</b><br><small>${esc(V[o.legajo].nombre)} → ${esc(V[mv.destino].nombre)} · ${mv.como}</small></span>`;
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "chip-x";
+      x.textContent = "×";
+      x.setAttribute("aria-label", `Deshacer el movimiento de ${o.nombre}`);
+      x.onclick = () => { RE.quitar(escn, o.cliente); refrescarReestructura(false); };
+      fila.appendChild(x);
+      lista.appendChild(fila);
+    }
+  }
+  const claveGuardado = (suc) => "gdt-reestructura:" + suc;
+  function guardarEscenario(suc) {
+    try {
+      const escn = escDe(suc);
+      if (!escn.movimientos.size) localStorage.removeItem(claveGuardado(suc));
+      else localStorage.setItem(claveGuardado(suc), JSON.stringify(RE.paraGuardar(escn, porSuc.get(suc) || [], DATOS.generado)));
+    } catch (err) { /* sin almacenamiento (ventana privada, archivo bloqueado): la herramienta sigue sin memoria */ }
+  }
+  function mostrarAvisos(lista) {
+    const el = document.getElementById("re-avisos");
+    el.hidden = !lista.length;
+    el.innerHTML = lista.length ? `No se aplicaron ${fmtN(lista.length)} movimientos:<br>` +
+      lista.slice(0, 10).map(esc).join("<br>") + (lista.length > 10 ? `<br>y ${fmtN(lista.length - 10)} más` : "") : "";
+  }
+  // Escenario guardado en esta compu: con los mismos datos se aplica solo; con datos nuevos, se pregunta.
+  function restaurarEscenario(suc) {
+    if (restaurados.has(suc)) return;
+    restaurados.add(suc);
+    let g = null;
+    try { g = JSON.parse(localStorage.getItem(claveGuardado(suc)) || "null"); } catch (err) { return; }
+    if (!g || !Array.isArray(g.movimientos) || !g.movimientos.length) return;
+    if (g.generado !== DATOS.generado &&
+        !confirm(`Hay una reestructura de ${suc} guardada con datos del ${g.generado}. ¿Aplicarla a los datos actuales?`)) return;
+    const r = RE.desdeGuardado(g, porSuc.get(suc) || [], suc);
+    RE.aplicar(escDe(suc), porSuc.get(suc) || [], r.movimientos);
+    mostrarAvisos(r.avisos);
+  }
+  function refrescarReestructura(encuadrar) {
+    const escn = escDe(sucursalActual);
+    reInd = escn.movimientos.size ? RE.indicadores(porSuc.get(sucursalActual) || [], V, escn, cfg) : null;
+    if (reVendedor && !(reInd && reInd.afectados.includes(reVendedor))) reVendedor = null;
+    guardarEscenario(sucursalActual);
+    panelReestructura();
+    dibujar(sucursalActual, encuadrar);
+  }
+  document.getElementById("re-descartar").addEventListener("click", () => {
+    const n = escDe(sucursalActual).movimientos.size;
+    if (!n || !confirm(`Se descartan ${fmtN(n)} movimientos de ${sucursalActual}. ¿Continuar?`)) return;
+    escenarios.set(sucursalActual, RE.nuevoEscenario(sucursalActual));
+    mostrarAvisos([]);
+    refrescarReestructura(false);
+  });
+
   // Gancho para la verificación automática en navegador (no lo usa la interfaz).
   window.GDT_PRUEBAS = { filtros: () => filtros, reemp: () => reemp, abrirPopup: (cliente) => { const m = marcadores.get(cliente); if (m) m.openPopup(); return !!m; },
+                         reest: () => ({ escenario: escDe(sucursalActual), ind: reInd, enReestructura }),
+                         abrirMover: (cliente) => { const m = reMarc.get(cliente); if (m) m.openPopup(); return !!m; },
                          centrar: (lat, lon, zoom) => mapa.setView([lat, lon], zoom, { animate: false }) };
 
   function leyenda(suc) {
@@ -926,7 +1165,11 @@ const DATOS = __DATOS__;
     document.getElementById("r-buscar").value = "";
     document.getElementById("r-pool-buscar").value = "";
     invalidar();
-    dibujar(suc);
+    reVendedor = null;
+    mostrarAvisos([]);
+    sucursalActual = suc;
+    if (enReestructura) restaurarEscenario(suc);
+    refrescarReestructura(true);
     listaReemplazos(suc);
     listaPool(suc);
   }
@@ -943,6 +1186,8 @@ const DATOS = __DATOS__;
 
   let marcador = null;
   mapa.on("click", (e) => {
+    if (dibujando) return;          // lo maneja el dibujo del área (Task 7)
+    if (enReestructura) return;     // en Reestructura el clic en el mapa vacío no simula
     const esHoreca = document.getElementById("es-horeca").checked;
     const r = asignador.asignar(e.latlng.lat, e.latlng.lng, esHoreca);
     if (marcador) marcador.remove();
@@ -968,6 +1213,13 @@ const DATOS = __DATOS__;
       b.setAttribute("aria-selected", on ? "true" : "false");
       b.tabIndex = on ? 0 : -1;
       document.getElementById(b.dataset.panel).hidden = !on;
+    }
+    const ahora = t.dataset.panel === "sec-reest";
+    if (ahora !== enReestructura) {
+      enReestructura = ahora;
+      if (marcador) { marcador.remove(); marcador = null; }
+      if (ahora) restaurarEscenario(sucursalActual);
+      refrescarReestructura(false);
     }
   }
   pestanas.forEach((b, i) => {

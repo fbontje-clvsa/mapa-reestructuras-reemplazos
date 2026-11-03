@@ -39,7 +39,8 @@ def main(argv=None):
     grilla = [] if a.sin_grilla else grilla_dominio(clientes, asg, cfg["hex_m"])
     print(f"{len(grilla)} celdas de grilla ({time.time()-t0:.0f} s)")
     html = renderizar(armar_datos(clientes, polis, grilla, cfg, sin_coord), RAIZ / "static" / "plantilla.html",
-                      RAIZ / "static" / "asignador.js", RAIZ / "static" / "reemplazos.js", RAIZ / "static" / "filtros.js")
+                      RAIZ / "static" / "asignador.js", RAIZ / "static" / "reemplazos.js", RAIZ / "static" / "filtros.js",
+                      RAIZ / "static" / "reestructura.js")
     Path(a.salida).write_text(html, encoding="utf-8")
     print(f"-> {a.salida} ({Path(a.salida).stat().st_size/1e6:.1f} MB, {time.time()-t0:.0f} s)")
     return 0
