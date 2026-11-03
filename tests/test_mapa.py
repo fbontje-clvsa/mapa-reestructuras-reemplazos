@@ -91,13 +91,25 @@ def test_armar_y_renderizar(clientes_sinteticos, config, rubros):
 
 def test_plantilla_tiene_la_reestructura():
     plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
-    assert 'id="t-reest"' in plantilla and 'data-panel="sec-reest"' in plantilla
-    for id_ in ["sec-reest", "re-resumen", "re-movs", "re-movs-lista", "re-movs-n", "re-descartar", "re-avisos"]:
+    for q in ['id="reest-panel"', 'id="re-cerrar"', '"re-abrir"', "L.Control.extend", "function alternarReestructura("]:
+        assert q in plantilla
+    assert 'id="t-reest"' not in plantilla and 'id="sec-reest"' not in plantilla
+    for id_ in ["re-area", "re-zona-btn", "re-area-panel", "re-zona-panel", "re-descargar", "re-cargar", "re-archivo",
+                "re-resumen", "re-movs", "re-movs-lista", "re-movs-n", "re-descartar", "re-avisos"]:
         assert f'id="{id_}"' in plantilla
     for f in ["titularVigente", "indicadores", "contornos", "destinos", "paraGuardar", "desdeGuardado"]:
         assert f"RE.{f}(" in plantilla
     assert "gdt-reestructura:" in plantilla and "localStorage" in plantilla
     assert "<script>__REESTRUCTURA_JS__</script>" in plantilla
+    llano = plantilla.replace("\r\n", "\n")
+    i = llano.index("function activarPestana(")
+    assert "enReestructura" not in llano[i:llano.index("\n  }\n", i)]
+
+
+def test_plantilla_tiene_la_leyenda_achicable_y_movible():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for q in ['id="ley-min"', "minimizada", "setPointerCapture", "gdt-leyenda"]:
+        assert q in plantilla
 
 
 def test_refrescar_no_guarda_y_los_cambios_si():
