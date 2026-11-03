@@ -21,8 +21,7 @@
   }
 
   // Mover al titular original borra el movimiento; los códigos que no están en la sucursal se ignoran.
-  function mover(esc, clientesSuc, codigos, destino, como) {
-    const por = new Map(clientesSuc.map((c) => [c.cliente, c]));
+  function moverCon(esc, por, codigos, destino, como) {
     let n = 0;
     for (const cod of codigos) {
       const c = por.get(cod);
@@ -33,6 +32,9 @@
     }
     return n;
   }
+
+  const indice = (clientesSuc) => new Map(clientesSuc.map((c) => [c.cliente, c]));
+  const mover = (esc, clientesSuc, codigos, destino, como) => moverCon(esc, indice(clientesSuc), codigos, destino, como);
 
   function quitar(esc, cliente) {
     return esc.movimientos.delete(cliente);
@@ -265,13 +267,14 @@
   }
 
   function desdeGuardado(obj, clientesSuc, sucursal) {
-    const lista = Array.isArray(obj && obj.movimientos) ? obj.movimientos : [];
+    const lista = (Array.isArray(obj && obj.movimientos) ? obj.movimientos : []).filter(Array.isArray);
     return validar(lista.map(([cliente, origen, destino, como]) => ({ cliente, origen, destino, como })), clientesSuc, sucursal);
   }
 
   function aplicar(esc, clientesSuc, movimientos) {
+    const por = indice(clientesSuc);   // una sola vez: son miles de movimientos sobre miles de clientes
     let n = 0;
-    for (const [cliente, destino, como] of movimientos) n += mover(esc, clientesSuc, [cliente], destino, como);
+    for (const [cliente, destino, como] of movimientos) n += moverCon(esc, por, [cliente], destino, como);
     return n;
   }
 

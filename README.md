@@ -41,6 +41,7 @@ De 42.919 clientes activos, 36.232 tienen coordenadas válidas dentro de Argenti
 - **Selector de sucursal**: en la cabecera azul del panel, centra el mapa en una sucursal. El panel tiene tres pestañas (se ve una a la vez): Reemplazos (la del inicio), Capas y Simular. En Reemplazos, los botones Calcular y Descargar CSV quedan fijos al pie aunque bajes por la lista.
 - **Capas**: Clientes, Grilla de dominio, y las zonas de Plaza, Campaña, Especial y HORECA (se prenden y apagan). Cada cliente es un punto cuyo tamaño acompaña sus kilos de los últimos 12 meses (entre 2,5 y 7 píxeles, calibrado por sucursal). Pasando el mouse por un punto se ve nombre, código, calle y ciudad, tipo de cliente, titular con tipo y zona, kilos y frecuencia de visita.
 - **Leyenda de vendedores**: abajo a la derecha, un color por vendedor; tocar un vendedor muestra u oculta solo su zona. Se puede minimizar con su botón "–" (queda solo la barra del título; el "+" la trae de vuelta), arrastrar tomándola del título para ponerla en otro lugar del mapa, y con doble clic en el título vuelve a su lugar original. El tamaño y la posición se recuerdan en ese navegador.
+- **Reestructura**: el botón redondo ⇄ debajo del zoom abre, a la derecha, el panel para pasar clientes entre vendedores (ver *Cómo reestructurar zonas*).
 - **Clic en cualquier punto**: abre un popup con el vendedor que le correspondería a un negocio nuevo ahí, su zona, el segundo candidato y la lista de clientes actuales cercanos que definieron el resultado.
 - **Casillero "Es bar / HORECA"**: simula que el punto es un bar/café/restorán, para ver si cae en un vendedor HORECA. El popup muestra también la ciudad inferida del punto.
 
@@ -105,7 +106,7 @@ Tocá el botón redondo amarillo con el ícono ⇄ que está sobre el borde dere
 - **Dibujar área**: marcá los vértices con clics y cerrá con doble clic (Esc cancela). Se toman los clientes visibles de adentro (respetando los filtros); podés destildar de qué vendedores tomarlos y elegir a quién pasarlos.
 - **Zona entera**: buscá una zona de ventas y pasala completa a otro vendedor.
 
-El mapa pinta cada cliente con su vendedor nuevo (los movidos con borde punteado) y redibuja en vivo, punteadas, las zonas de los vendedores afectados. Esas zonas son aproximadas (un contorno convexo por grupo de clientes, un poco más grande que el del mapa). La grilla de dominio no se recalcula y queda apagada mientras haya movimientos.
+El mapa pinta cada cliente con su vendedor nuevo (los movidos con borde punteado) y redibuja en vivo, punteadas, las zonas de los vendedores afectados. Esas zonas son aproximadas (un contorno aproximado que envuelve a cada grupo de clientes; queda un poco más grande que la zona del mapa). La grilla de dominio no se recalcula y queda apagada mientras haya movimientos.
 
 El tablero muestra los totales del escenario y una tarjeta por vendedor afectado: clientes, kilos 12m y visitas **antes → después** con su cambio; el **desvío** de sus kilos contra el promedio de los vendedores de su mismo tipo en la sucursal (verde si se acerca al promedio, ámbar si se aleja); la **dispersión** (distancia promedio de sus clientes al centro de su cartera); y un aviso si la cartera queda **partida** en más grupos que antes. Tocar una tarjeta resalta a ese vendedor. La lista **Movimientos** permite deshacer movimientos sueltos, y **Descartar escenario** los borra todos.
 
@@ -194,7 +195,7 @@ Después de cambiar cualquiera de estos valores hay que volver a correr `generar
 python -m pytest -q
 ```
 
-Corre 129 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, la regla de reemplazos, los criterios de reparto y la reestructura, la lógica de filtros, y paridad entre la lógica en Python y en JavaScript del popup. Los tests de reemplazos, de filtros y de paridad JS necesitan tener Node instalado; sin Node esos tests se saltan o fallan, sin afectar al resto.
+Corre 132 tests: limpieza de datos, regla de asignación, manejo de errores del CLI, CSV de salida, polígonos de zona, grilla del mapa, la regla de reemplazos, los criterios de reparto y la reestructura, la lógica de filtros, y paridad entre la lógica en Python y en JavaScript del popup. Los tests de reemplazos, de filtros y de paridad JS necesitan tener Node instalado; sin Node esos tests se saltan o fallan, sin afectar al resto.
 
 ## Limitaciones
 

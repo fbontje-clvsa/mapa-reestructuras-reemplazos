@@ -935,10 +935,14 @@ const DATOS = __DATOS__;
     if (!g || !Array.isArray(g.movimientos) || !g.movimientos.length) return;
     if (g.generado !== DATOS.generado &&
         !confirm(`Hay una reestructura de ${suc} guardada con datos del ${g.generado}. ¿Aplicarla a los datos actuales?`)) return;
-    const r = RE.desdeGuardado(g, porSuc.get(suc) || [], suc);
-    RE.aplicar(escDe(suc), porSuc.get(suc) || [], r.movimientos);
-    guardarEscenario(suc);
-    mostrarAvisos(r.avisos);
+    try {
+      const r = RE.desdeGuardado(g, porSuc.get(suc) || [], suc);
+      RE.aplicar(escDe(suc), porSuc.get(suc) || [], r.movimientos);
+      guardarEscenario(suc);
+      mostrarAvisos(r.avisos);
+    } catch (err) {
+      mostrarAvisos(["No se pudo leer la reestructura guardada; se ignoró."]);
+    }
   }
   function refrescarReestructura(encuadrar) {
     const escn = escDe(sucursalActual);

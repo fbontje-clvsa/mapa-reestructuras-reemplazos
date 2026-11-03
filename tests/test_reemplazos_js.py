@@ -443,3 +443,13 @@ def test_csv_trae_el_criterio(tmp_path):
 def test_opciones_de_criterio_invalidas_son_error(tmp_path, extra, error):
     out = correr(tmp_path, _caso_tope(), ["A"], check=False, **extra)
     assert out.returncode != 0 and error in out.stderr
+
+
+def test_radio_solo_se_valida_si_el_criterio_lo_usa(tmp_path):
+    # Con un umbral no entero en la config, cercanía (no usa radio) anda; un criterio con radio y sin radio_m falla.
+    cfg = dict(CFG, umbral_revisar_m=5000.5)
+    r = correr(tmp_path, _caso_tope(), ["A"], cfg=cfg)
+    assert r["criterio"]["radio_m"] is None
+    out = correr(tmp_path, _caso_tope(), ["A"], cfg=cfg, criterio="parejo_clientes", check=False)
+    assert out.returncode != 0 and "radio inválido" in out.stderr
+    assert correr(tmp_path, _caso_tope(), ["A"], cfg=cfg, criterio="parejo_clientes", radio_m=3000)["criterio"]["radio_m"] == 3000

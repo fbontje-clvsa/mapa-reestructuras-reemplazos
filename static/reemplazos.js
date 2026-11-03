@@ -198,8 +198,10 @@
     }
     const medidaOp = opciones.medida == null ? "kilos" : opciones.medida;
     if (!MEDIDAS.has(medidaOp)) throw new Error(`medida inválida: ${JSON.stringify(opciones.medida)} (clientes, kilos o visitas)`);
-    const radio = opciones.radio_m == null ? cfg.umbral_revisar_m : opciones.radio_m;
-    if (!(Number.isInteger(radio) && radio >= 1)) {
+    // El radio solo cuenta si el criterio lo usa; cercanía no lo mira, así que ahí no se valida ni se toma el de la config.
+    // Con otro criterio y sin radio_m rige cfg.umbral_revisar_m, que tiene que ser entero (no se redondea).
+    const radio = criterio === "cercania" ? null : opciones.radio_m == null ? cfg.umbral_revisar_m : opciones.radio_m;
+    if (criterio !== "cercania" && !(Number.isInteger(radio) && radio >= 1)) {
       throw new Error(`radio inválido: ${JSON.stringify(opciones.radio_m)} (tiene que ser un entero de metros mayor o igual a 1)`);
     }
     // Medida en la que se empareja: la del nombre en los "parejo", la elegida en "mismo %" y "nivelar".

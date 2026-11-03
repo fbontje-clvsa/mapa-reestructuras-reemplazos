@@ -172,3 +172,18 @@ def test_guardado_ida_y_vuelta_y_aplicar():
 
 def test_nombre_de_archivo():
     assert correr('salida(R.nombreArchivo("Bahía Blanca", new Date(2026, 10, 3)))') == "reestructura_Bahía_Blanca_2026-11-03.csv"
+
+
+def test_aplicar_muchos_movimientos_es_rapido():
+    # 10.000 clientes y 2.000 movimientos: el índice de clientes se arma una sola vez, no por movimiento.
+    r = correr("""const cs = []; for (let i = 0; i < 10000; i++) cs.push({ cliente: "k" + i, legajo: "A", lat: -32.9, lon: -60.6 });
+      const movs = []; for (let i = 0; i < 2000; i++) movs.push(["k" + i, "B", "clic"]);
+      const e = R.nuevoEscenario("Rosario");
+      const t0 = Date.now(); const n = R.aplicar(e, cs, movs); salida({ n, ms: Date.now() - t0 });""")
+    assert r["n"] == 2000
+    assert r["ms"] < 500, f"aplicar tardó {r['ms']} ms"
+
+
+def test_desde_guardado_ignora_entradas_que_no_son_listas():
+    r = correr("""salida(R.desdeGuardado({ movimientos: [null, "x", 5, ["a0", "A", "B", "zona"]] }, D.c, "Rosario"));""", c=BASE)
+    assert r == {"movimientos": [["a0", "B", "zona"]], "avisos": []}
