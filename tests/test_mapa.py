@@ -201,3 +201,13 @@ def test_plantilla_tiene_los_criterios_de_reparto():
     fin = plantilla.index("calcularReemplazos(", inicio)
     assert "leerCriterio()" in plantilla[inicio:fin]
     assert "reemp.criterio.etiqueta" in plantilla
+
+
+def test_reestructura_tiene_area_zona_y_csv():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for id_ in ["re-area", "re-area-panel", "re-zona-btn", "re-zona-panel", "re-zona-buscar", "re-zona-lista",
+                "re-zona-dest", "re-zona-mover", "re-descargar", "re-cargar", "re-archivo"]:
+        assert f'id="{id_}"' in plantilla
+    for f in ["puntoEnPoligono", "escenarioCSV", "leerEscenarioCSV", "nombreArchivo", "aplicar"]:
+        assert f"RE.{f}(" in plantilla
+    assert "doubleClickZoom.disable()" in plantilla and "descargarTexto(" in plantilla
