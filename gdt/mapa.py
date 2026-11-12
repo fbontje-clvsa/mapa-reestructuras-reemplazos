@@ -20,7 +20,21 @@ def color_para(indice):
     return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
 
 
-def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
+def directos_de(zonas):
+    """{sucursal: [{legajo, nombre}]} con los vendedores DIRECTO de la planilla de zonas (sin legajos repetidos,
+    por legajo). Acepta el DataFrame de cargar_zonas o el dict ya armado."""
+    if zonas is None:
+        return {}
+    if isinstance(zonas, dict):
+        return zonas
+    d = zonas[zonas["tipo"] == "DIRECTO"].drop_duplicates(["sucursal", "legajo"]).sort_values("legajo")
+    out = {}
+    for r in d.itertuples():
+        out.setdefault(r.sucursal, []).append(dict(legajo=r.legajo, nombre=r.vendedor))
+    return out
+
+
+def armar_datos(clientes, poligonos, grilla, config, sin_coord=None, planes=None, planes_info=None, zonas=None):
     # Solo vendedores que van al mapa: los asignables mas HORECA. DIRECTO/EJEC nunca participan.
     clientes = clientes[clientes.tipo.isin(TIPOS_ASIGNABLES | {TIPO_HORECA})]
     sucursales = sorted(clientes.sucursal.unique())
@@ -35,6 +49,9 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
     vendedores = {r.legajo: dict(nombre=r.nombre, tipo=r.tipo, sucursal=r.sucursal,
                                  supervisor=r.supervisor or "", color=color_para(int(r.idx)))
                   for r in vend.itertuples()}
+    plan_de = {}
+    if planes is not None and len(planes):
+        plan_de = {c: (d, int(i)) for c, d, i in zip(planes["cliente"], planes["dias"], planes["intervalo"])}
     por_suc = {}
     for suc, g in clientes.groupby("sucursal"):
         # fillna en todo texto: un NaN se serializaria como el literal NaN, que no es JSON valido.
@@ -43,12 +60,16 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
         kilos = g.kilos_12m.fillna(0) if "kilos_12m" in g.columns else [0.0] * len(g)
         frec = g.frec_visita.fillna(0) if "frec_visita" in g.columns else [0] * len(g)
         pc = g.plaza_campana.fillna("") if "plaza_campana" in g.columns else [""] * len(g)
-        # Posiciones 7 a 10 (codigo, calle, kilos 12 meses, frecuencia) las usa el modulo de reemplazos y la 11
-        # (plaza o campana del cliente) los filtros; van al final para no mover los indices de la plantilla.
-        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci, cod, ca, round(float(kg), 1), int(fr), p]
-                        for a, b, l, z, t, n, ci, cod, ca, kg, fr, p in
+        # Plan de visitas por codigo de cliente: dias (lista de enteros) e intervalo en semanas (0 = sin plan).
+        dias = [[int(d) for d in plan[0].split(";")] if plan else [] for plan in (plan_de.get(c) for c in g.cliente)]
+        interv = [plan[1] if plan else 0 for plan in (plan_de.get(c) for c in g.cliente)]
+        # Posiciones 7 a 10 (codigo, calle, kilos 12 meses, frecuencia) las usa el modulo de reemplazos, la 11
+        # (plaza o campana del cliente) los filtros, y la 12 y 13 (dias de visita, intervalo) el plan de visitas;
+        # van al final para no mover los indices de la plantilla.
+        por_suc[suc] = [[round(float(a), 6), round(float(b), 6), l, z, t, n, ci, cod, ca, round(float(kg), 1), int(fr), p, di, iv]
+                        for a, b, l, z, t, n, ci, cod, ca, kg, fr, p, di, iv in
                         zip(g.lat, g.lon, g.legajo.fillna(""), g.zona.fillna(""), g.tipo_cliente.fillna(""),
-                            g.nombre.fillna(""), ciudad, g.cliente.fillna(""), calle, kilos, frec, pc)]
+                            g.nombre.fillna(""), ciudad, g.cliente.fillna(""), calle, kilos, frec, pc, dias, interv)]
     polis = {}
     for p in poligonos:
         polis.setdefault(p["sucursal"], []).append(dict(legajo=p["legajo"], n=p["n"], geometry=p["geometry"]))
@@ -57,7 +78,8 @@ def armar_datos(clientes, poligonos, grilla, config, sin_coord=None):
         suc = vendedores[c["legajo"]]["sucursal"]
         gr.setdefault(suc, []).append([c["lat"], c["lon"], c["legajo"], c["pct"]])
     return dict(config=config, sucursales=sucursales, vendedores=vendedores, clientes=por_suc,
-                poligonos=polis, grilla=gr, sin_coord=dict(sin_coord or {}), generado=date.today().isoformat())
+                poligonos=polis, grilla=gr, sin_coord=dict(sin_coord or {}), generado=date.today().isoformat(),
+                planes_info=dict(planes_info or {"fuente": "sin datos", "fecha": ""}), directos=directos_de(zonas))
 
 
 def renderizar(datos, plantilla_path, asignador_js_path, reemplazos_js_path, filtros_js_path, reestructura_js_path):

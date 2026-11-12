@@ -332,6 +332,7 @@
           <input type="number" id="r-radio" min="0.1" step="0.5" value="5">
         </div>
         <p class="ayuda" id="r-criterio-ayuda"></p>
+        <p class="ayuda" id="r-plan-info"></p>
         <div class="acciones"><button id="r-calcular" class="btn primario" disabled>Calcular</button><button id="r-descargar" class="btn" disabled>Descargar CSV</button></div>
         <div id="r-resumen"></div>
       </div>
@@ -403,7 +404,7 @@ const DATOS = __DATOS__;
       const v = V[c[2]];
       const o = { lat: c[0], lon: c[1], legajo: c[2], vendedor: v.nombre, tipo: v.tipo, zona: c[3], sucursal: suc,
                   ciudad: c[6] || "", nombre: c[5] || "", cliente: c[7] || "", calle: c[8] || "",
-                  kilos_12m: c[9] || 0, frec_visita: c[10] || 0 };
+                  kilos_12m: c[9] || 0, frec_visita: c[10] || 0, dias: c[12] || [], intervalo: c[13] || 0 };
       todos.push(o);
       lista.push(o);
     }
@@ -445,6 +446,11 @@ const DATOS = __DATOS__;
   let generacion = 0;           // sube con cada invalidación: un cálculo en vuelo de antes se descarta
   const fmtKg = (x) => Math.round(x).toLocaleString("es-AR");
   const fmtN = (x) => Number(x).toLocaleString("es-AR");
+  const fmtV = (x) => Number(x).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });   // visitas por semana
+  // Plan de visitas en una frase: "Lu-Ju cada 2 sem" (con plan), "cada 2 sem" (solo la frecuencia de la base) o "sin plan".
+  const planTxt = (dias, intervalo, frec) => dias && dias.length
+    ? dias.map((d) => GDT_REEMPLAZOS.DIAS[d - 1]).join("-") + (intervalo ? ` cada ${intervalo} sem` : "")
+    : frec ? `cada ${frec} sem` : "sin plan";
   const tipoCorto = (t) => t.replace("MINORISTA ", "");
   let topePrevio = "";          // texto previo del tope, para revertirlo si se cancela la confirmación
   const RE = GDT_REESTRUCTURA;
@@ -472,7 +478,7 @@ const DATOS = __DATOS__;
   function tooltipCliente(c, v) {
     const lugar = [c[8], c[6]].filter(Boolean).join(" · ");
     return `<b>${c[5]}</b> <span class="tt-cod">${c[7]}</span>` + (lugar ? `<br>${lugar}` : "") + `<br>${c[4]}` +
-      `<br>Titular: ${v.nombre} · ${tipoCorto(v.tipo)} · zona ${c[3]}<br>${fmtKg(c[9] || 0)} kg/12m · frec. visita ${c[10] || 0}`;
+      `<br>Titular: ${v.nombre} · ${tipoCorto(v.tipo)} · zona ${c[3]}<br>${fmtKg(c[9] || 0)} kg/12m · frec. visita ${planTxt(c[12], c[13], c[10])}`;
   }
 
   const sel = document.getElementById("sucursal");
@@ -723,7 +729,7 @@ const DATOS = __DATOS__;
     return `<b>${f.nombre}</b> <span class="tt-cod">${f.cliente}</span>` + (lugar ? `<br>${lugar}` : "") +
       `<br>${f.titular} → <b>${f.reemplazo || "sin reemplazo"}</b> ` +
       `<span class="tag ${f.confianza === "SIN REEMPLAZO" ? "SIN" : f.confianza}">${f.confianza}</span>` +
-      `<br>${fmtKg(f.kilos_12m)} kg/12m · frec. visita ${f.frec_visita}` +
+      `<br>${fmtKg(f.kilos_12m)} kg/12m · frec. visita ${planTxt(f.dias, f.intervalo, f.frec_visita)}` +
       (f.segundo_vendedor && f.segundo_legajo !== f.legajo_reemplazo ? `<br>2º: ${f.segundo_vendedor}` : "") +
       `<br>${f.motivo}${dist}`;
   }
@@ -799,7 +805,7 @@ const DATOS = __DATOS__;
     const titular = actual === o.legajo ? `Titular: <b>${esc(V[actual].nombre)}</b>`
       : `Titular original: ${esc(V[o.legajo].nombre)} · ahora: <b>${esc(V[actual].nombre)}</b>`;
     div.innerHTML = `<b>${esc(o.nombre)}</b> <span class="tt-cod">${esc(o.cliente)}</span>` + (lugar ? `<br>${esc(lugar)}` : "") +
-      `<br>${titular}<br>${fmtKg(o.kilos_12m)} kg/12m · frec. visita ${o.frec_visita} · zona ${esc(o.zona)}` +
+      `<br>${titular}<br>${fmtKg(o.kilos_12m)} kg/12m · frec. visita ${planTxt(o.dias, o.intervalo, o.frec_visita)} · zona ${esc(o.zona)}` +
       '<div class="campo">Pasar a <small style="font-weight:400;color:#6B7280">· tocá un vendedor</small></div>';
     const lista = document.createElement("div");
     lista.className = "cands";
@@ -1133,6 +1139,14 @@ const DATOS = __DATOS__;
     });
   }
   mostrarCriterio();
+  // De dónde salió el plan de visitas (BigQuery, copia local o nada).
+  (function () {
+    const pi = DATOS.planes_info || { fuente: "sin datos", fecha: "" };
+    const f = pi.fecha ? pi.fecha.split("-").reverse().join("/") : "";
+    document.getElementById("r-plan-info").textContent = pi.fuente === "bigquery" ? `Plan de visitas: BigQuery al ${f}`
+      : pi.fuente === "copia" ? `Plan de visitas: copia del ${f}`
+      : "Plan de visitas: sin datos (no se puede usar Ruta pareja por día)";
+  })();
 
   // Resumen: la cartera a cubrir y, por reemplazante, cómo queda (lo de hoy + lo que recibe).
   function resumenReemplazos() {
@@ -1142,7 +1156,7 @@ const DATOS = __DATOS__;
     const porKilos = resumen.cargas.some((c) => c.queda.kilos > 0);   // sin kilos en la base, la barra se escala por clientes
     const mayor = Math.max(1, ...resumen.cargas.map((c) => porKilos ? c.queda.kilos : c.queda.n));
     cont.innerHTML = `<div class="total"><span class="ojal">Cartera a cubrir</span>` +
-      `<div class="cifras"><b>${fmtN(t.n)}</b> clientes · <b>${fmtKg(t.kilos)}</b> kg/12m · <b>${fmtN(t.visitas)}</b> visitas</div>` +
+      `<div class="cifras"><b>${fmtN(t.n)}</b> clientes · <b>${fmtKg(t.kilos)}</b> kg/12m · <b>${fmtV(t.visitas)}</b> visitas/sem</div>` +
       `<p class="ayuda" style="margin:0 0 8px">Criterio: <b>${esc(reemp.criterio.etiqueta)}</b>` +
       (reemp.criterio.radio_m ? ` · radio ${fmtN(reemp.criterio.radio_m / 1000)} km` : "") + `</p>` +
       `<div class="insignias"><span class="ins revisar">Revisar · ${resumen.revisar}</span>` +
@@ -1158,10 +1172,10 @@ const DATOS = __DATOS__;
       d.innerHTML = `<div class="carga-cab"><span class="sw" style="background:${V[c.legajo].color}"></span>` +
         `<span class="nombre">${c.vendedor}</span><small>${tipoCorto(c.tipo)}</small>${pct}</div>` +
         `<div class="barra"><span class="propio" style="width:${100 * propio / mayor}%"></span><span class="extra" style="width:${100 * extra / mayor}%"></span></div>` +
-        `<table class="cuenta"><tr><th></th><th>clientes</th><th>kg 12m</th><th>visitas</th></tr>` +
-        `<tr><td>hoy</td><td>${fmtN(c.propio.n)}</td><td>${fmtKg(c.propio.kilos)}</td><td>${fmtN(c.propio.visitas)}</td></tr>` +
-        `<tr class="recibe"><td>recibe</td><td>+${fmtN(c.n)}</td><td>+${fmtKg(c.kilos)}</td><td>+${fmtN(c.visitas)}</td></tr>` +
-        `<tr class="queda"><td>queda</td><td>${fmtN(c.queda.n)}</td><td>${fmtKg(c.queda.kilos)}</td><td>${fmtN(c.queda.visitas)}</td></tr></table>` +
+        `<table class="cuenta"><tr><th></th><th>clientes</th><th>kg 12m</th><th>visitas/sem</th></tr>` +
+        `<tr><td>hoy</td><td>${fmtN(c.propio.n)}</td><td>${fmtKg(c.propio.kilos)}</td><td>${fmtV(c.propio.visitas)}</td></tr>` +
+        `<tr class="recibe"><td>recibe</td><td>+${fmtN(c.n)}</td><td>+${fmtKg(c.kilos)}</td><td>+${fmtV(c.visitas)}</td></tr>` +
+        `<tr class="queda"><td>queda</td><td>${fmtN(c.queda.n)}</td><td>${fmtKg(c.queda.kilos)}</td><td>${fmtV(c.queda.visitas)}</td></tr></table>` +
         `<div class="carga-pie">${tope}<button type="button" class="enlace excluir" title="Sacarlo del pool de reemplazantes y volver a calcular">Excluir y recalcular</button></div>`;
       d.onclick = () => { resaltado = resaltado === c.legajo ? null : c.legajo; resumenReemplazos(); dibujar(sucursalActual, false); };
       d.querySelector(".excluir").onclick = (e) => { e.stopPropagation(); excluir(c.legajo); };

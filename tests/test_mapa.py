@@ -247,3 +247,61 @@ def test_area_usa_el_lienzo_y_empezar_cierra_la_zona():
         assert "renderer: lienzo" in ll
     ini = plantilla.index("function empezarArea")
     assert "cerrarZona()" in plantilla[ini:plantilla.index("function agregarVertice", ini)]
+
+
+def _datos_con_planes(df, config, **kw):
+    polis = poligonos_por_vendedor(df, config["eps_agrupamiento_m"])
+    return armar_datos(df, polis, [], config, **kw)
+
+
+def test_armar_datos_suma_dias_e_intervalo_del_plan(clientes_sinteticos, config):
+    import pandas as pd
+    df = clientes_sinteticos.copy()
+    df["cliente"] = [f"{i:010d}" for i in range(len(df))]    # códigos con ceros
+    planes = pd.DataFrame({"cliente": [df.cliente[0], df.cliente[1]], "dias": ["1;4", "3"], "intervalo": [2, 0]})
+    info = {"fuente": "bigquery", "fecha": "2026-11-12"}
+    datos = _datos_con_planes(df, config, planes=planes, planes_info=info)
+    fila = {c[7]: c for c in datos["clientes"]["Rosario"]}
+    assert fila[df.cliente[0]][12:] == [[1, 4], 2]
+    assert fila[df.cliente[1]][12:] == [[3], 0]
+    assert fila[df.cliente[2]][12:] == [[], 0]               # sin plan
+    assert datos["planes_info"] == info
+    sin = _datos_con_planes(df, config)
+    assert sin["planes_info"] == {"fuente": "sin datos", "fecha": ""} and sin["clientes"]["Rosario"][0][12:] == [[], 0]
+
+
+def test_armar_datos_trae_los_directos_por_sucursal(clientes_sinteticos, config):
+    import pandas as pd
+    zonas = pd.DataFrame([
+        dict(nombre_zona="Z1", zona="1", legajo="0000090200", vendedor="DIRECTO Rosario", tipo="DIRECTO", sucursal="Rosario"),
+        dict(nombre_zona="Z2", zona="2", legajo="0000090200", vendedor="DIRECTO Rosario", tipo="DIRECTO", sucursal="Rosario"),
+        dict(nombre_zona="Z3", zona="3", legajo="0000090100", vendedor="DIRECTO BA 1", tipo="DIRECTO", sucursal="Buenos Aires"),
+        dict(nombre_zona="Z4", zona="4", legajo="0000090099", vendedor="DIRECTO BA 2", tipo="DIRECTO", sucursal="Buenos Aires"),
+        dict(nombre_zona="Z5", zona="5", legajo="0000000001", vendedor="PLAZA UNO", tipo="MINORISTA PLAZA", sucursal="Rosario")])
+    datos = _datos_con_planes(clientes_sinteticos, config, zonas=zonas)
+    assert datos["directos"] == {"Rosario": [dict(legajo="0000090200", nombre="DIRECTO Rosario")],
+                                 "Buenos Aires": [dict(legajo="0000090099", nombre="DIRECTO BA 2"),
+                                                  dict(legajo="0000090100", nombre="DIRECTO BA 1")]}
+    assert _datos_con_planes(clientes_sinteticos, config)["directos"] == {}
+
+
+def test_generar_mapa_sin_planes_no_toca_bigquery(tmp_path, clientes_sinteticos, config, rubros, monkeypatch):
+    import generar_mapa as mod
+    monkeypatch.setattr(mod, "cargar_clientes", lambda c, z: (clientes_sinteticos, clientes_sinteticos.iloc[0:0]))
+    monkeypatch.setattr(mod, "cargar_config", lambda p: config)
+    monkeypatch.setattr(mod, "cargar_rubros", lambda p: rubros)
+    monkeypatch.setattr(mod, "cargar_zonas", lambda p: None)
+    monkeypatch.setattr(mod, "contar_sin_coordenadas", lambda d, z: {})
+    monkeypatch.setattr(mod, "cargar_planes", lambda *a, **k: pytest.fail("no debía consultar los planes"))
+    monkeypatch.setattr(mod, "open", lambda *a, **k: iter(["h", "1"] * 1), raising=False)
+    salida = tmp_path / "mapa.html"
+    assert mod.main(["--sin-planes", "--sin-grilla", "--salida", str(salida)]) == 0
+    linea = salida.read_text(encoding="utf-8").split("const DATOS = ", 1)[1].split(";\n", 1)[0]
+    assert json.loads(linea)["planes_info"] == {"fuente": "sin datos", "fecha": ""}
+
+
+def test_plantilla_muestra_el_plan_de_visitas():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    assert 'id="r-plan-info"' in plantilla and "DATOS.planes_info" in plantilla
+    assert "c[12] || []" in plantilla and "c[13] || 0" in plantilla       # posiciones 12 y 13: dias e intervalo
+    assert "Plan de visitas: sin datos" in plantilla and "function" in plantilla and "planTxt(" in plantilla

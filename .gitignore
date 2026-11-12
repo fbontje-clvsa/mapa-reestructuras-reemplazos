@@ -9,3 +9,4 @@ __pycache__/
 publicar/
 mapa_sin_reemplazos.html
 .playwright-mcp/
+planes_cache.csv

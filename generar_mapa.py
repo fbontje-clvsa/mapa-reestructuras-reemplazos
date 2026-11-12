@@ -5,8 +5,9 @@ import time
 from pathlib import Path
 
 from gdt.asignador import Asignador
-from gdt.datos import cargar_clientes, cargar_config, cargar_rubros, contar_sin_coordenadas
+from gdt.datos import cargar_clientes, cargar_config, cargar_rubros, cargar_zonas, contar_sin_coordenadas
 from gdt.mapa import armar_datos, renderizar
+from gdt.planes import cargar_planes
 from gdt.zonas import grilla_dominio, poligonos_por_vendedor
 
 RAIZ = Path(__file__).resolve().parent
@@ -20,6 +21,8 @@ def main(argv=None):
     ap.add_argument("--zonas", default="zonas_vendedores.csv")
     ap.add_argument("--config", default="config.json")
     ap.add_argument("--rubros", default="rubros.csv")
+    ap.add_argument("--sin-planes", action="store_true", help="no consulta BigQuery ni lee la copia del plan de visitas")
+    ap.add_argument("--planes-cache", default="planes_cache.csv", help="copia local del plan de visitas")
     a = ap.parse_args(argv)
 
     t0 = time.time()
@@ -38,7 +41,15 @@ def main(argv=None):
     print(f"{len(polis)} polígonos ({time.time()-t0:.0f} s)")
     grilla = [] if a.sin_grilla else grilla_dominio(clientes, asg, cfg["hex_m"])
     print(f"{len(grilla)} celdas de grilla ({time.time()-t0:.0f} s)")
-    html = renderizar(armar_datos(clientes, polis, grilla, cfg, sin_coord), RAIZ / "static" / "plantilla.html",
+    if a.sin_planes:
+        planes, info = None, {"fuente": "sin datos", "fecha": ""}
+    else:
+        planes, info = cargar_planes(a.planes_cache)
+        con_plan = int(clientes.cliente.isin(planes.cliente).sum())
+        print(f"Plan de visitas ({info['fuente']}{' al ' + info['fecha'] if info['fecha'] else ''}): "
+              f"{con_plan} de {len(clientes)} clientes del mapa tienen plan")
+    datos = armar_datos(clientes, polis, grilla, cfg, sin_coord, planes, info, cargar_zonas(a.zonas))
+    html = renderizar(datos, RAIZ / "static" / "plantilla.html",
                       RAIZ / "static" / "asignador.js", RAIZ / "static" / "reemplazos.js", RAIZ / "static" / "filtros.js",
                       RAIZ / "static" / "reestructura.js")
     Path(a.salida).write_text(html, encoding="utf-8")

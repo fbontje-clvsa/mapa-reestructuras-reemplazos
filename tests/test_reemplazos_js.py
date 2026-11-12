@@ -16,10 +16,10 @@ pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="requiere node"
 
 
 def cli(cod, lat, lon, legajo, tipo="MINORISTA PLAZA", suc="Rosario", zona="Z1", nombre=None, ciudad="ROSARIO",
-        kilos=0.0, frec=0):
+        kilos=0.0, frec=0, dias=None, intervalo=0):
     return dict(cliente=cod, nombre=nombre or f"CLI {cod}", calle=f"CALLE {cod}", ciudad=ciudad,
                 lat=lat, lon=lon, legajo=legajo, vendedor=f"V{legajo}", tipo=tipo, zona=zona, sucursal=suc,
-                kilos_12m=kilos, frec_visita=frec)
+                kilos_12m=kilos, frec_visita=frec, dias=dias or [], intervalo=intervalo)
 
 
 def grupo(prefijo, legajo, lat, lon, n, **kw):
@@ -95,10 +95,10 @@ def test_tope_desborda_al_segundo_por_orden_de_cercania(tmp_path):
     assert r["resumen"] == {
         "cargas": [dict(legajo="X", vendedor="VX", tipo="MINORISTA PLAZA", n=2, kilos=0, visitas=0,
                         enTope=True, superaTope=False, propio=dict(n=5, kilos=0, visitas=0),
-                        queda=dict(n=7, kilos=0, visitas=0), pct_kilos=None),
+                        queda=dict(n=7, kilos=0, visitas=0), pct_kilos=None, ruta_dia=[0] * 6),
                    dict(legajo="Y", vendedor="VY", tipo="MINORISTA PLAZA", n=1, kilos=0, visitas=0,
                         enTope=False, superaTope=False, propio=dict(n=5, kilos=0, visitas=0),
-                        queda=dict(n=6, kilos=0, visitas=0), pct_kilos=None)],
+                        queda=dict(n=6, kilos=0, visitas=0), pct_kilos=None, ruta_dia=[0] * 6)],
         "revisar": 0, "sinReemplazo": 0, "manuales": 0, "total": dict(n=3, kilos=0, visitas=0)}
     sin_tope = correr(tmp_path, _caso_tope(), ["A"])
     assert {f["legajo_reemplazo"] for f in sin_tope["filas"]} == {"X"}
@@ -189,8 +189,9 @@ def test_filas_traen_kilos_frecuencia_y_totales(tmp_path):
     por = {f["cliente"]: f for f in r["filas"]}
     assert (por["a1"]["kilos_12m"], por["a1"]["frec_visita"]) == (1000.25, 2)
     assert por["a1"]["propuesto_legajo"] == "X" and por["a1"]["manual"] is False
-    assert r["resumen"]["cargas"][0]["kilos"] == 987.8 and r["resumen"]["cargas"][0]["visitas"] == 5
-    assert r["resumen"]["total"] == dict(n=2, kilos=987.8, visitas=5)
+    assert r["resumen"]["cargas"][0]["kilos"] == 987.8 and r["resumen"]["cargas"][0]["visitas"] == 0.83
+    # frec_visita es el intervalo en semanas: 1/2 + 1/3 visitas por semana (antes se sumaba el valor crudo, 5)
+    assert r["resumen"]["total"] == dict(n=2, kilos=987.8, visitas=0.83)
 
 
 def test_determinista_ante_el_orden_de_entrada(tmp_path):
@@ -208,7 +209,7 @@ def test_tope_invalido_es_error(tmp_path, tope):
 
 ENCABEZADO = ("cliente;nombre;calle;ciudad;zona;kilos_ult12m;frec_visita;legajo_titular;titular;tipo_titular;"
               "legajo_reemplazo;reemplazo;tipo_reemplazo;segundo_legajo;segundo_vendedor;dist_reemplazo_m;confianza;motivo;"
-              "criterio")
+              "criterio;dias_visita;intervalo_sem")
 
 
 def test_csv_con_bom_separador_y_escapes(tmp_path):
@@ -220,7 +221,7 @@ def test_csv_con_bom_separador_y_escapes(tmp_path):
     assert csv.startswith("\ufeff" + ENCABEZADO + "\r\n")
     lineas = csv[1:].split("\r\n")
     assert len(lineas) == 5 and lineas[-1] == ""           # encabezado + 3 filas + salto final
-    assert all(l.endswith(";Cercanía") for l in lineas[1:4])
+    assert all(l.endswith(";Cercanía;;") for l in lineas[1:4])   # sin plan: dias_visita e intervalo_sem vacíos
     # Códigos como ="..." (Excel no les borra los ceros) y kilos con coma decimal.
     assert lineas[1].startswith('="a1";"BAR ""EL; PUNTO""";CALLE a1;ROSARIO;="Z1";1234,6;3;="A";VA;MINORISTA PLAZA;="X";VX;')
     sin = lineas[2].split(";")
@@ -301,15 +302,15 @@ def test_humo_con_datos_reales(tmp_path):
 
 def test_resumen_trae_cartera_propia_y_como_queda_cada_reemplazante(tmp_path):
     """Por reemplazante: su cartera de hoy en la sucursal (solo la suya), lo que recibe y cómo queda."""
-    clientes = (grupo("X", "X", -32.950, -60.650, 3, kilos=100.0, frec=2)         # X: 3 cl, 300 kg, 6 visitas
+    clientes = (grupo("X", "X", -32.950, -60.650, 3, kilos=100.0, frec=2)         # X: 3 cl, 300 kg, 1,5 visitas/sem
                 + grupo("X", "X", -32.950, -60.650, 1, suc="Otra", kilos=999.0)   # misma clave, otra sucursal
                 + [cli("a1", -32.951, -60.650, "A", kilos=50.0, frec=1),
                    cli("a2", -32.952, -60.650, "A", kilos=25.5, frec=1)])
     r = correr(tmp_path, clientes, ["A"])
     x = r["resumen"]["cargas"][0]
-    assert x["propio"] == dict(n=3, kilos=300.0, visitas=6)
+    assert x["propio"] == dict(n=3, kilos=300.0, visitas=1.5)    # frec_visita 2 = cada 2 semanas: 0,5 por cliente
     assert (x["n"], x["kilos"], x["visitas"]) == (2, 75.5, 2)
-    assert x["queda"] == dict(n=5, kilos=375.5, visitas=8)
+    assert x["queda"] == dict(n=5, kilos=375.5, visitas=3.5)
     assert x["pct_kilos"] == 25.2                                                  # 75,5 / 300, a un decimal
 
 
@@ -430,7 +431,8 @@ def test_titular_horeca_se_reparte_parejo_entre_los_horeca_de_su_ciudad_sin_radi
 def test_csv_trae_el_criterio(tmp_path):
     csv = correr(tmp_path, _caso_parejo(), ["A"], criterio="parejo_kilos")["csv"]
     lineas = csv[1:].split("\r\n")
-    assert lineas[0].endswith(";criterio") and all(l.endswith(";Parejo en kilos") for l in lineas[1:-1])
+    assert lineas[0].endswith(";criterio;dias_visita;intervalo_sem")
+    assert all(l.endswith(";Parejo en kilos;;") for l in lineas[1:-1])
 
 
 @pytest.mark.parametrize("extra, error", [
@@ -453,3 +455,30 @@ def test_radio_solo_se_valida_si_el_criterio_lo_usa(tmp_path):
     out = correr(tmp_path, _caso_tope(), ["A"], cfg=cfg, criterio="parejo_clientes", check=False)
     assert out.returncode != 0 and "radio inválido" in out.stderr
     assert correr(tmp_path, _caso_tope(), ["A"], cfg=cfg, criterio="parejo_clientes", radio_m=3000)["criterio"]["radio_m"] == 3000
+
+
+def test_visitas_por_semana_con_plan_sin_plan_y_sin_nada(tmp_path):
+    clientes = (grupo("X", "X", -32.950, -60.650, 3)
+                + [cli("p", -32.951, -60.650, "A", dias=[1, 4], intervalo=2),     # plan: 2 días cada 2 semanas
+                   cli("f", -32.952, -60.650, "A", frec=2),                       # sin plan: frec_visita es el intervalo
+                   cli("n", -32.953, -60.650, "A")])
+    r = correr(tmp_path, clientes, ["A"])
+    por = {f["cliente"]: f for f in r["filas"]}
+    assert (por["p"]["visitas_sem"], por["f"]["visitas_sem"], por["n"]["visitas_sem"]) == (1.0, 0.5, 0)
+    assert por["p"]["carga_dia"] == [0.5, 0, 0, 0.5, 0, 0] and por["f"]["carga_dia"] == [0] * 6
+    assert r["resumen"]["total"]["visitas"] == 1.5
+
+
+def test_parejo_en_visitas_pesa_mas_al_cliente_semanal_que_al_mensual(tmp_path):
+    clientes = (grupo("X", "X", -32.950, -60.650, 3) + grupo("Y", "Y", -32.9501, -60.650, 3)
+                + [cli("a0", -32.951, -60.650, "A", frec=1)]                       # semanal: 1 visita/sem
+                + [cli(f"a{i}", -32.951, -60.650 + i * 0.0001, "A", frec=4) for i in range(1, 4)])   # mensuales: 0,25
+    por = {f["cliente"]: f for f in correr(tmp_path, clientes, ["A"], criterio="parejo_visitas")["filas"]}
+    semanal = por["a0"]["legajo_reemplazo"]
+    assert [por[f"a{i}"]["legajo_reemplazo"] for i in (1, 2, 3)] == [({"X", "Y"} - {semanal}).pop()] * 3
+
+
+def test_csv_trae_dias_e_intervalo_del_plan(tmp_path):
+    clientes = grupo("X", "X", -32.950, -60.650, 3) + [cli("p", -32.951, -60.650, "A", dias=[1, 4], intervalo=2)]
+    csv = correr(tmp_path, clientes, ["A"])["csv"]
+    assert csv.split("\r\n")[1].endswith(";Cercanía;Lu-Ju;2")

@@ -26,8 +26,26 @@
   const CRITERIOS = { cercania: "Cercanía", parejo_clientes: "Parejo en clientes", parejo_kilos: "Parejo en kilos",
                       parejo_visitas: "Parejo en visitas", mismo_pct: "Mismo % de aumento", nivelar: "Nivelar carteras" };
   const MEDIDAS = new Set(["clientes", "kilos", "visitas"]);
+  const DIAS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
+  const redondeo2 = (x) => Math.round(x * 100) / 100;
+  // Visitas por semana: con plan, días / intervalo; sin plan, 1 / frec_visita (que en realidad es el intervalo en
+  // semanas); sin nada, 0. Un cliente sintético o agregado (campaña) puede traerlas ya calculadas en visitas_sem.
+  function visitasSem(c) {
+    if (c.visitas_sem != null) return c.visitas_sem;
+    const dias = c.dias || [], iv = c.intervalo || 0;
+    if (dias.length > 0 && iv >= 1) return dias.length / iv;
+    const f = c.frec_visita || 0;
+    return f >= 1 ? 1 / f : 0;
+  }
+  // Carga por día (lunes a sábado): 1 / intervalo en cada día de su plan; sin plan, todo 0.
+  function cargaDia(c) {
+    if (c.carga_dia) return c.carga_dia;
+    const out = [0, 0, 0, 0, 0, 0], iv = c.intervalo || 0;
+    if (iv >= 1) for (const d of c.dias || []) if (d >= 1 && d <= 6) out[d - 1] = 1 / iv;
+    return out;
+  }
   // Peso de un cliente en la medida del criterio.
-  const pesoDe = (c, m) => (m === "clientes" ? 1 : m === "kilos" ? c.kilos_12m || 0 : c.frec_visita || 0);
+  const pesoDe = (c, m) => (m === "clientes" ? 1 : m === "kilos" ? c.kilos_12m || 0 : visitasSem(c));
   const fmtEs = (x, dec) => Number(x).toLocaleString("es-AR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
   const fmtKm = (m) => Number(m / 1000).toLocaleString("es-AR", { maximumFractionDigits: 1 });
   const fmtMedida = (x, m) => (m === "kilos" ? `${fmtEs(x, 1)} kg` : `${fmtEs(x, 0)} ${m}`);
@@ -143,11 +161,12 @@
   function carteraPropia(clientesSucursal) {
     const propia = new Map();
     for (const c of clientesSucursal) {
-      if (!propia.has(c.legajo)) propia.set(c.legajo, { n: 0, kilos: 0, visitas: 0 });
+      if (!propia.has(c.legajo)) propia.set(c.legajo, { n: 0, kilos: 0, visitas: 0, dia: [0, 0, 0, 0, 0, 0] });
       const g = propia.get(c.legajo);
-      g.n++; g.kilos += c.kilos_12m || 0; g.visitas += c.frec_visita || 0;
+      g.n++; g.kilos += c.kilos_12m || 0; g.visitas += visitasSem(c);
+      cargaDia(c).forEach((x, d) => { g.dia[d] += x; });
     }
-    for (const g of propia.values()) g.kilos = redondeo1(g.kilos);
+    for (const g of propia.values()) { g.kilos = redondeo1(g.kilos); g.visitas = redondeo2(g.visitas); }
     return propia;
   }
 
@@ -160,18 +179,23 @@
       if (!f.legajo_reemplazo) continue;
       if (!cargas.has(f.legajo_reemplazo)) {
         cargas.set(f.legajo_reemplazo, { legajo: f.legajo_reemplazo, vendedor: f.reemplazo, tipo: f.tipo_reemplazo,
-                                         n: 0, kilos: 0, visitas: 0 });
+                                         n: 0, kilos: 0, visitas: 0, dia: [0, 0, 0, 0, 0, 0] });
       }
       const g = cargas.get(f.legajo_reemplazo);
-      g.n++; g.kilos += f.kilos_12m || 0; g.visitas += f.frec_visita || 0;
+      g.n++; g.kilos += f.kilos_12m || 0; g.visitas += visitasSem(f);
+      cargaDia(f).forEach((x, d) => { g.dia[d] += x; });
     }
     const lista = [...cargas.values()]
-      .map((g) => Object.assign(g, { kilos: redondeo1(g.kilos), enTope: t !== null && g.n >= t, superaTope: t !== null && g.n > t }))
+      .map((g) => Object.assign(g, { kilos: redondeo1(g.kilos), visitas: redondeo2(g.visitas), enTope: t !== null && g.n >= t, superaTope: t !== null && g.n > t }))
       .map((g) => {
         const p = (propias && propias.get(g.legajo)) || { n: 0, kilos: 0, visitas: 0 };
+        // Ruta por día (lunes a sábado): la carga propia más lo que recibe.
+        const ruta = g.dia.map((x, d) => redondeo2(x + ((p.dia && p.dia[d]) || 0)));
+        delete g.dia;
         return Object.assign(g, {
           propio: { n: p.n, kilos: p.kilos, visitas: p.visitas },
-          queda: { n: p.n + g.n, kilos: redondeo1(p.kilos + g.kilos), visitas: p.visitas + g.visitas },
+          queda: { n: p.n + g.n, kilos: redondeo1(p.kilos + g.kilos), visitas: redondeo2(p.visitas + g.visitas) },
+          ruta_dia: ruta,
           pct_kilos: p.kilos > 0 ? redondeo1((100 * g.kilos) / p.kilos) : null,
         });
       })
@@ -182,7 +206,7 @@
       sinReemplazo: filas.filter((f) => f.confianza === "SIN REEMPLAZO").length,
       manuales: filas.filter((f) => f.manual).length,
       total: { n: filas.length, kilos: redondeo1(filas.reduce((s, f) => s + (f.kilos_12m || 0), 0)),
-               visitas: filas.reduce((s, f) => s + (f.frec_visita || 0), 0) },
+               visitas: redondeo2(filas.reduce((s, f) => s + visitasSem(f), 0)) },
     };
   }
 
@@ -356,6 +380,7 @@
       const fila = Object.assign({
         cliente: c.cliente, nombre: c.nombre, calle: c.calle, ciudad: c.ciudad, zona: c.zona, lat: c.lat, lon: c.lon,
         kilos_12m: c.kilos_12m || 0, frec_visita: c.frec_visita || 0,
+        dias: c.dias || [], intervalo: c.intervalo || 0, visitas_sem: visitasSem(c), carga_dia: cargaDia(c),
         legajo_titular: c.legajo, titular: c.vendedor, tipo_titular: c.tipo, candidatos: caso.candidatos,
       }, criterio === "cercania" ? porCercania(caso) : porReparto(caso), { criterio: etiqueta });
       // Lo que propuso el cálculo: un cambio manual se compara contra esto y puede volver a esto.
@@ -393,7 +418,7 @@
 
   const COLUMNAS_CSV = ["cliente", "nombre", "calle", "ciudad", "zona", "kilos_ult12m", "frec_visita",
     "legajo_titular", "titular", "tipo_titular", "legajo_reemplazo", "reemplazo", "tipo_reemplazo",
-    "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m", "confianza", "motivo", "criterio"];
+    "segundo_legajo", "segundo_vendedor", "dist_reemplazo_m", "confianza", "motivo", "criterio", "dias_visita", "intervalo_sem"];
 
   // Códigos (empiezan con 0: 0300005244): van como ="..." para que Excel no les borre los ceros de adelante.
   const CODIGOS = new Set(["cliente", "zona", "legajo_titular", "legajo_reemplazo", "segundo_legajo"]);
@@ -418,6 +443,8 @@
   function celdaDe(f, col) {
     if (col === "kilos_ult12m") return kilosCSV(f.kilos_12m);
     if (col === "frec_visita") return enteroCSV(f.frec_visita);
+    if (col === "dias_visita") return (f.dias || []).map((d) => DIAS[d - 1]).filter(Boolean).join("-");   // Lu-Ju
+    if (col === "intervalo_sem") return f.intervalo ? enteroCSV(f.intervalo) : "";
     if (CODIGOS.has(col)) return celdaCodigo(f[col]);
     return celda(f[col]);
   }
@@ -435,7 +462,7 @@
     return `reemplazos_${String(sucursal).replace(/[^\p{L}\p{N}]+/gu, "_")}_${dia}.csv`;
   }
 
-  const API = { calcularReemplazos, aplicarCambioManual, resumir, carteraPropia, filasCSV, nombreArchivo, COLUMNAS_CSV,
+  const API = { calcularReemplazos, aplicarCambioManual, resumir, carteraPropia, filasCSV, visitasSem, cargaDia, DIAS, nombreArchivo, COLUMNAS_CSV,
                 celda, celdaCodigo, kilosCSV, enteroCSV };
   if (esNode) {
     module.exports = API;
