@@ -305,3 +305,12 @@ def test_plantilla_muestra_el_plan_de_visitas():
     assert 'id="r-plan-info"' in plantilla and "DATOS.planes_info" in plantilla
     assert "c[12] || []" in plantilla and "c[13] || 0" in plantilla       # posiciones 12 y 13: dias e intervalo
     assert "Plan de visitas: sin datos" in plantilla and "function" in plantilla and "planTxt(" in plantilla
+
+
+def test_plantilla_tiene_el_criterio_2_con_margen():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    for id_ in ["r-criterio2", "r-criterio2-campo", "r-margen", "r-margen-campo"]:
+        assert f'id="{id_}"' in plantilla
+    assert 'const CAMPOS_CRITERIO = ["r-criterio", "r-medida", "r-radio", "r-criterio2", "r-margen"]' in plantilla
+    assert "Criterio 2 (desempate)" in plantilla and "Margen de empate (%)" in plantilla
+    assert "criterio2, margen_pct" in plantilla

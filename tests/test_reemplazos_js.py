@@ -482,3 +482,66 @@ def test_csv_trae_dias_e_intervalo_del_plan(tmp_path):
     clientes = grupo("X", "X", -32.950, -60.650, 3) + [cli("p", -32.951, -60.650, "A", dias=[1, 4], intervalo=2)]
     csv = correr(tmp_path, clientes, ["A"])["csv"]
     assert csv.split("\r\n")[1].endswith(";Cercanía;Lu-Ju;2")
+
+
+def _caso_margen():
+    # X pegado (~110 m) e Y a ~890 m de los 4 clientes de A, de 100, 60, 59 y 58 kg (se reparten en ese orden).
+    return (grupo("X", "X", -32.951, -60.650, 3) + grupo("Y", "Y", -32.958, -60.650, 3)
+            + [cli(f"a{i}", -32.950, -60.650 + i * 0.0002, "A", kilos=k) for i, k in enumerate([100.0, 60.0, 59.0, 58.0])])
+
+
+def _reemp(r):
+    return {f["cliente"]: f["legajo_reemplazo"] for f in r["filas"]}
+
+
+def test_criterio2_con_margen_0_o_sin_empates_queda_como_el_criterio_1(tmp_path):
+    solo = correr(tmp_path, _caso_margen(), ["A"], criterio="parejo_kilos")
+    assert _reemp(solo) == {"a0": "X", "a1": "Y", "a2": "Y", "a3": "X"}
+    con = correr(tmp_path, _caso_margen(), ["A"], criterio="parejo_kilos", criterio2="cercania", margen_pct=0)
+    assert _reemp(con) == _reemp(solo)
+    assert con["criterio"]["etiqueta"] == "Parejo en kilos → Cercanía (margen 0 %)"
+
+
+def test_criterio2_cercania_con_margen_amplio_elige_al_mas_cercano_entre_los_casi_parejos(tmp_path):
+    r = correr(tmp_path, _caso_margen(), ["A"], criterio="parejo_kilos", criterio2="cercania", margen_pct=100)
+    por = {f["cliente"]: f for f in r["filas"]}
+    # a2 (59 kg): X tiene 100 e Y 60; con margen 100 % ambos están dentro de 2 × 60, y gana el más cercano.
+    assert _reemp(r)["a2"] == "X"
+    assert por["a2"]["motivo"].endswith("; desempate por cercanía entre 2 dentro del 100 %")
+    assert "desempate" not in por["a1"]["motivo"]          # a1: solo Y estaba en 0, no hubo lista de empatados
+    assert r["criterio"]["etiqueta"] == "Parejo en kilos → Cercanía (margen 100 %)" == por["a0"]["criterio"]
+    assert r["criterio"]["criterio2"] == "cercania" and r["criterio"]["margen_pct"] == 100
+    chico = correr(tmp_path, _caso_margen(), ["A"], criterio="parejo_kilos", criterio2="cercania", margen_pct=10)
+    assert _reemp(chico)["a2"] == "Y"                      # con 10 %, X (100) queda fuera de 66
+
+
+def test_criterio2_parejo_ordena_a_los_casi_empatados_por_su_propia_medida(tmp_path):
+    r = correr(tmp_path, _caso_margen(), ["A"], criterio="parejo_kilos", criterio2="parejo_clientes", margen_pct=100)
+    por = {f["cliente"]: f for f in r["filas"]}
+    assert por["a2"]["legajo_reemplazo"] == "X" and "desempate por parejo en clientes entre 2 dentro del 100 %" in por["a2"]["motivo"]
+    assert por["a3"]["legajo_reemplazo"] == "Y"            # X ya suma 159 kg: queda fuera de 2 × 60
+    assert r["csv"].count(";Parejo en kilos → Parejo en clientes (margen 100 %);") == 4
+
+
+def test_criterio2_margen_por_defecto_10(tmp_path):
+    r = correr(tmp_path, _caso_margen(), ["A"], criterio="parejo_kilos", criterio2="cercania")
+    assert r["criterio"]["margen_pct"] == 10 and r["criterio"]["etiqueta"].endswith("(margen 10 %)")
+
+
+def test_criterio2_con_criterio1_cercania_se_ignora_y_no_se_valida(tmp_path):
+    base = correr(tmp_path, _caso_margen(), ["A"])
+    r = correr(tmp_path, _caso_margen(), ["A"], criterio2="no_existe", margen_pct=500)
+    assert r == base and "criterio2" not in r["criterio"]
+
+
+@pytest.mark.parametrize("extra, error", [
+    (dict(criterio="parejo_kilos", criterio2="parejo_kilos"), "no puede ser igual"),
+    (dict(criterio="parejo_kilos", criterio2="al_azar"), "criterio 2 inválido"),
+    (dict(criterio="parejo_kilos", criterio2="mismo_pct"), "criterio 2 inválido"),
+    (dict(criterio="parejo_kilos", criterio2="cercania", margen_pct=-1), "margen inválido"),
+    (dict(criterio="parejo_kilos", criterio2="cercania", margen_pct=101), "margen inválido"),
+    (dict(criterio="parejo_kilos", criterio2="cercania", margen_pct="10"), "margen inválido"),
+])
+def test_criterio2_invalido_es_error(tmp_path, extra, error):
+    out = correr(tmp_path, _caso_margen(), ["A"], check=False, **extra)
+    assert out.returncode != 0 and error in out.stderr

@@ -323,6 +323,20 @@
           <option value="mismo_pct">Mismo % de aumento</option>
           <option value="nivelar">Nivelar carteras</option>
         </select>
+        <div id="r-criterio2-campo" hidden>
+          <label class="campo" for="r-criterio2">Criterio 2 (desempate)</label>
+          <select id="r-criterio2">
+            <option value="">Ninguno</option>
+            <option value="cercania">Cercanía</option>
+            <option value="parejo_clientes">Parejo en clientes</option>
+            <option value="parejo_kilos">Parejo en kilos</option>
+            <option value="parejo_visitas">Parejo en visitas</option>
+          </select>
+        </div>
+        <div id="r-margen-campo" hidden>
+          <label class="campo" for="r-margen">Margen de empate (%)</label>
+          <input type="number" id="r-margen" min="0" max="100" step="1" value="10">
+        </div>
         <div id="r-medida-campo" hidden>
           <label class="campo" for="r-medida">Medido en</label>
           <select id="r-medida"><option value="clientes">Clientes</option><option value="kilos" selected>Kilos</option><option value="visitas">Visitas</option></select>
@@ -1107,13 +1121,21 @@ const DATOS = __DATOS__;
     mismo_pct: "Todos suben el mismo % sobre su cartera de hoy: el que tiene el doble recibe el doble.",
     nivelar: "El que tiene la cartera más chica recibe primero, para que las carteras queden parejas.",
   };
-  const CAMPOS_CRITERIO = ["r-criterio", "r-medida", "r-radio"];
+  const AYUDA_CRITERIO2 = " El criterio 2 desempata: el criterio 1 arma la lista de los que van casi parejos (dentro del margen) y el criterio 2 elige entre ellos.";
+  const CAMPOS_CRITERIO = ["r-criterio", "r-medida", "r-radio", "r-criterio2", "r-margen"];
   let criterioPrevio = CAMPOS_CRITERIO.map((id) => document.getElementById(id).value);
   function mostrarCriterio() {
     const c = document.getElementById("r-criterio").value;
     document.getElementById("r-medida-campo").hidden = !(c === "mismo_pct" || c === "nivelar");
     document.getElementById("r-radio-campo").hidden = c === "cercania";
-    document.getElementById("r-criterio-ayuda").textContent = AYUDA_CRITERIO[c];
+    // Criterio 2: no aplica con Cercanía y no puede repetir al criterio 1.
+    const s2 = document.getElementById("r-criterio2");
+    for (const o of s2.options) o.disabled = o.value !== "" && o.value === c;
+    if (s2.value === c) s2.value = "";
+    document.getElementById("r-criterio2-campo").hidden = c === "cercania";
+    const con2 = c !== "cercania" && s2.value !== "";
+    document.getElementById("r-margen-campo").hidden = !con2;
+    document.getElementById("r-criterio-ayuda").textContent = AYUDA_CRITERIO[c] + (con2 ? AYUDA_CRITERIO2 : "");
   }
   // Opciones de criterio para calcularReemplazos; undefined si el radio no es válido (marca el campo).
   function leerCriterio() {
@@ -1123,17 +1145,26 @@ const DATOS = __DATOS__;
     if (criterio === "cercania") return { criterio, medida };
     const km = Number(el.value);
     if (el.value.trim() === "" || !isFinite(km) || km < 0.1) { el.classList.add("invalido"); return undefined; }
-    return { criterio, medida, radio_m: Math.round(km * 1000) };
+    const crit = { criterio, medida, radio_m: Math.round(km * 1000) };
+    const criterio2 = document.getElementById("r-criterio2").value;
+    const em = document.getElementById("r-margen");
+    em.classList.remove("invalido");
+    if (criterio2) {
+      const mg = Number(em.value);
+      if (em.value.trim() === "" || !isFinite(mg) || mg < 0 || mg > 100) { em.classList.add("invalido"); return undefined; }
+      Object.assign(crit, { criterio2, margen_pct: mg });
+    }
+    return crit;
   }
   for (const id of CAMPOS_CRITERIO) {
-    document.getElementById(id).addEventListener(id === "r-radio" ? "input" : "change", () => {
+    document.getElementById(id).addEventListener(id === "r-radio" || id === "r-margen" ? "input" : "change", () => {
       if (!puedeDescartar()) {
         CAMPOS_CRITERIO.forEach((x, i) => { document.getElementById(x).value = criterioPrevio[i]; });
         mostrarCriterio();
         return;
       }
+      mostrarCriterio();   // antes de guardar el previo: puede limpiar un criterio 2 que quedó igual al 1
       criterioPrevio = CAMPOS_CRITERIO.map((x) => document.getElementById(x).value);
-      mostrarCriterio();
       leerCriterio();
       invalidar();
     });

@@ -26,6 +26,8 @@
   const CRITERIOS = { cercania: "Cercanía", parejo_clientes: "Parejo en clientes", parejo_kilos: "Parejo en kilos",
                       parejo_visitas: "Parejo en visitas", mismo_pct: "Mismo % de aumento", nivelar: "Nivelar carteras" };
   const MEDIDAS = new Set(["clientes", "kilos", "visitas"]);
+  // Criterios que pueden desempatar (criterio 2): los que tienen un atraso propio o la cercanía.
+  const CRITERIOS_2 = new Set(["cercania", "parejo_clientes", "parejo_kilos", "parejo_visitas"]);
   const DIAS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
   const redondeo2 = (x) => Math.round(x * 100) / 100;
   // Visitas por semana: con plan, días / intervalo; sin plan, 1 / frec_visita (que en realidad es el intervalo en
@@ -230,7 +232,21 @@
     }
     // Medida en la que se empareja: la del nombre en los "parejo", la elegida en "mismo %" y "nivelar".
     const m = criterio === "cercania" ? null : criterio.startsWith("parejo_") ? criterio.slice("parejo_".length) : medidaOp;
-    const etiqueta = criterio === "mismo_pct" || criterio === "nivelar" ? `${CRITERIOS[criterio]} (${m})` : CRITERIOS[criterio];
+    const etiqueta1 = criterio === "mismo_pct" || criterio === "nivelar" ? `${CRITERIOS[criterio]} (${m})` : CRITERIOS[criterio];
+    // Criterio 2 (desempate): solo con un criterio 1 de reparto; con cercanía se ignora y no se valida.
+    const criterio2 = criterio !== "cercania" && opciones.criterio2 != null ? opciones.criterio2 : null;
+    let margen = 10;
+    if (criterio2 !== null) {
+      if (!CRITERIOS_2.has(criterio2)) {
+        throw new Error(`criterio 2 inválido: ${JSON.stringify(opciones.criterio2)} (opciones: ${[...CRITERIOS_2].join(", ")})`);
+      }
+      if (criterio2 === criterio) throw new Error(`el criterio 2 no puede ser igual al criterio 1 (${criterio})`);
+      margen = opciones.margen_pct == null ? 10 : opciones.margen_pct;
+      if (typeof margen !== "number" || !isFinite(margen) || margen < 0 || margen > 100) {
+        throw new Error(`margen inválido: ${JSON.stringify(opciones.margen_pct)} (tiene que ser un número entre 0 y 100)`);
+      }
+    }
+    const etiqueta = criterio2 === null ? etiqueta1 : `${etiqueta1} → ${CRITERIOS[criterio2]} (margen ${fmtEs(margen, margen % 1 ? 1 : 0)} %)`;
     const aus = new Set(ausentes);
     // reemplazantes: legajos habilitados para recibir clientes (null o ausente = todos los de la sucursal).
     const hab = opciones.reemplazantes == null ? null : new Set(opciones.reemplazantes);
@@ -294,7 +310,16 @@
     const lleno = (l) => tope !== null && (carga.get(l) || 0) >= tope;
     const propias = carteraPropia(pool);
     const propioDe = (l) => { const p = propias.get(l); return !p ? 0 : m === "clientes" ? p.n : m === "kilos" ? p.kilos : p.visitas; };
-    const recibido = new Map();   // legajo -> suma de pesos recibidos en este cálculo (criterios parejos)
+    // Un medidor por criterio de reparto (el 1 y, si hay, el 2): su medida y lo que cada legajo recibió según ella.
+    const med1 = { clave: criterio, m, recibido: new Map() };
+    const med2 = criterio2 !== null && criterio2 !== "cercania" ? { clave: criterio2, m: criterio2.slice("parejo_".length), recibido: new Map() } : null;
+    // Atraso de un candidato para el cliente del caso: el menor gana. Solo el criterio 1 puede ser mismo_pct o nivelar.
+    function atrasoDe(md, l, caso) {
+      const r = md.recibido.get(l) || 0;
+      if (md.clave === "mismo_pct") { const p = propioDe(l); return p > 0 ? (r + pesoDe(caso.c, md.m)) / p : Infinity; }
+      if (md.clave === "nivelar") return propioDe(l) + r;
+      return r;
+    }
 
     function sinReemplazo(caso) {
       return {
@@ -336,15 +361,24 @@
     }
 
     // Criterios parejos: entre los elegibles con cupo gana el más atrasado; empata el más cercano y después el legajo.
+    // Con criterio 2, el 1 arma la lista de casi empatados (atraso dentro del margen % del mejor) y el 2 elige entre ellos.
     // Elegibles: los HORECA de la ciudad (sin radio, la regla HORECA es por ciudad); si no hay con cupo, los minoristas
     // con un cliente dentro del radio; si tampoco, el compatible con cupo más cercano (fallback, siempre REVISAR).
     function porReparto(caso) {
       const peso = pesoDe(caso.c, m);
-      const atraso = (l) => {
-        const r = recibido.get(l) || 0;
-        if (criterio === "mismo_pct") { const p = propioDe(l); return p > 0 ? (r + peso) / p : Infinity; }
-        if (criterio === "nivelar") return propioDe(l) + r;
-        return r;
+      let casi = 0;   // cuántos quedaron casi empatados en el criterio 1 (los desempató el criterio 2)
+      // Los candidatos con cupo, del que va primero al último.
+      const ordenar = (con) => {
+        const a1 = new Map(con.map((l) => [l, atrasoDe(med1, l, caso)]));
+        const base = con.sort((a, b) => cmpNum(a1.get(a), a1.get(b)) || porDist(a, b));
+        if (criterio2 === null) return base;
+        const mejor = a1.get(base[0]);
+        // Sin excepción: con mejor = Infinity solo empatan los Infinity; con mejor = 0, solo los 0.
+        const empatados = base.filter((l) => (mejor === Infinity ? a1.get(l) === Infinity : a1.get(l) <= mejor * (1 + margen / 100)));
+        const a2 = new Map(empatados.map((l) => [l, med2 ? atrasoDe(med2, l, caso) : 0]));
+        casi = empatados.length;
+        empatados.sort((a, b) => cmpNum(a2.get(a), a2.get(b)) || porDist(a, b));
+        return empatados.concat(base.filter((l) => !empatados.includes(l)));
       };
       const porDist = (a, b) => cmpNum(caso.dmin.get(a), caso.dmin.get(b)) || cmpStr(a, b);
       const minoristas = caso.ranking.filter((l) => !caso.horeca.includes(l));
@@ -353,7 +387,7 @@
       let orden = null, esHor = false, fallback = false;
       for (const g of grupos) {
         const con = g.ls.filter((l) => !lleno(l));
-        if (con.length) { orden = con.sort((a, b) => cmpNum(atraso(a), atraso(b)) || porDist(a, b)); esHor = g.esHor; break; }
+        if (con.length) { orden = ordenar(con); esHor = g.esHor; break; }
       }
       if (!orden) {
         orden = caso.ranking.filter((l) => !lleno(l)).sort(porDist);
@@ -361,7 +395,7 @@
         fallback = true;
       }
       const leg = orden[0];
-      const r = recibido.get(leg) || 0, p = propioDe(leg);
+      const r = med1.recibido.get(leg) || 0, p = propioDe(leg);
       const notas = notaHoreca(caso, esHor);
       const donde = esHor ? `entre los HORECA de ${caso.ciudad}` : `dentro de ${fmtKm(radio)} km`;
       if (fallback) notas.push(`nadie con cupo dentro de ${fmtKm(radio)} km; vendedor con cliente más cercano`);
@@ -370,7 +404,11 @@
                          : `mismo % de aumento en ${m}: sin cartera hoy`);
       } else if (criterio === "nivelar") notas.push(`nivelar en ${m}: cartera más chica ${donde} (${fmtMedida(p + r, m)})`);
       else notas.push(`parejo en ${m}: el que menos había recibido ${donde} (${fmtMedida(r, m)})`);
-      recibido.set(leg, r + peso);
+      if (!fallback && casi >= 2) {
+        notas.push(`desempate por ${CRITERIOS[criterio2].toLowerCase()} entre ${casi} dentro del ${fmtEs(margen, margen % 1 ? 1 : 0)} %`);
+      }
+      med1.recibido.set(leg, r + peso);
+      if (med2) med2.recibido.set(leg, (med2.recibido.get(leg) || 0) + pesoDe(caso.c, med2.m));
       const d = caso.dmin.get(leg);
       return asignado(leg, orden[1], d, fallback || d > cfg.umbral_revisar_m ? "REVISAR" : "OK", notas);
     }
@@ -393,7 +431,8 @@
     filas.sort((a, b) => cmpStr(a.titular, b.titular) || cmpStr(a.zona, b.zona) || cmpStr(a.nombre, b.nombre)
       || cmpStr(a.cliente, b.cliente));
     return { filas, propias, resumen: resumir(filas, tope, propias),
-             criterio: { clave: criterio, medida: m, radio_m: criterio === "cercania" ? null : radio, etiqueta } };
+             criterio: Object.assign({ clave: criterio, medida: m, radio_m: criterio === "cercania" ? null : radio, etiqueta },
+                             criterio2 === null ? {} : { criterio2, margen_pct: margen }) };
   }
 
   // Cambio manual del reemplazo de un cliente (solo entre sus candidatos compatibles). Elegir de nuevo al
