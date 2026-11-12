@@ -545,3 +545,63 @@ def test_criterio2_con_criterio1_cercania_se_ignora_y_no_se_valida(tmp_path):
 def test_criterio2_invalido_es_error(tmp_path, extra, error):
     out = correr(tmp_path, _caso_margen(), ["A"], check=False, **extra)
     assert out.returncode != 0 and error in out.stderr
+
+
+def _plan(prefijo, legajo, lat, dias, n, intervalo=1, lon=-60.650):
+    return [cli(f"{prefijo}{i}", lat, lon + i * 0.0001, legajo, dias=dias, intervalo=intervalo) for i in range(n)]
+
+
+def _rutas():
+    # X (a ~110 m) tiene 2 clientes el lunes y 2 el martes; Y (a ~890 m), 2 el martes y 2 el miércoles: mismo total semanal.
+    return (_plan("x1", "X", -32.951, [1], 2) + _plan("x2", "X", -32.951, [2], 2, lon=-60.652)
+            + _plan("y2", "Y", -32.958, [2], 2) + _plan("y3", "Y", -32.958, [3], 2, lon=-60.652))
+
+
+def test_ruta_dia_manda_el_cliente_del_lunes_al_del_lunes_mas_liviano(tmp_path):
+    clientes = _rutas() + [cli("a1", -32.950, -60.650, "A", dias=[1], intervalo=1)]
+    r = correr(tmp_path, clientes, ["A"], criterio="ruta_dia")
+    f = r["filas"][0]
+    assert f["legajo_reemplazo"] == "Y"                    # X está más cerca, pero tiene 2 visitas el lunes e Y ninguna
+    assert f["motivo"] == "ruta pareja por día: Lu queda en 1,0 visitas/sem dentro de 5 km"
+    assert f["criterio"] == "Ruta pareja por día" and f["confianza"] == "OK"
+    por = {c["legajo"]: c for c in r["resumen"]["cargas"]}
+    assert por["Y"]["ruta_dia"] == [1, 2, 2, 0, 0, 0]       # propio [0,2,2,0,0,0] + lo que recibe el lunes
+
+
+def test_ruta_dia_alterna_los_clientes_del_mismo_dia(tmp_path):
+    clientes = (_plan("x", "X", -32.951, [1], 1) + _plan("y", "Y", -32.958, [1], 1)
+                + [cli(f"a{i}", -32.950, -60.650 + i * 0.0002, "A", dias=[1], intervalo=1) for i in range(4)])
+    r = correr(tmp_path, clientes, ["A"], criterio="ruta_dia")
+    assert cuenta(r) == {"X": 2, "Y": 2}
+    assert [c["ruta_dia"][0] for c in r["resumen"]["cargas"]] == [3, 3]
+
+
+def test_ruta_dia_sin_plan_va_a_la_ruta_semanal_mas_liviana(tmp_path):
+    clientes = (_plan("x1", "X", -32.951, [1], 3) + _plan("y1", "Y", -32.958, [1], 1)
+                + [cli("a1", -32.950, -60.650, "A")])
+    f = correr(tmp_path, clientes, ["A"], criterio="ruta_dia")["filas"][0]
+    assert f["legajo_reemplazo"] == "Y"
+    assert f["motivo"] == "ruta pareja por día (cliente sin plan): ruta semanal más liviana dentro de 5 km (1,0 visitas/sem)"
+
+
+def test_ruta_dia_respeta_el_radio_y_el_tope(tmp_path):
+    lejos = _plan("z", "Z", -33.050, [1], 1)               # ~11 km: fuera del radio de 5 km
+    clientes = (_plan("x", "X", -32.951, [1], 2) + lejos
+                + [cli(f"a{i}", -32.950, -60.650 + i * 0.0002, "A", dias=[1], intervalo=1) for i in range(3)])
+    r = correr(tmp_path, clientes, ["A"], criterio="ruta_dia")
+    assert cuenta(r) == {"X": 3}                           # Z está vacío, pero fuera del radio
+    r = correr(tmp_path, clientes, ["A"], criterio="ruta_dia", tope=2)
+    assert cuenta(r)["X"] == 2 and [f["confianza"] for f in r["filas"]].count("REVISAR") == 1   # el tercero cae a Z (REVISAR)
+
+
+def test_ruta_dia_como_criterio_2_desempata_por_la_ruta_del_dia(tmp_path):
+    clientes = _rutas() + [cli("a1", -32.950, -60.650, "A", dias=[1], intervalo=1, kilos=10.0)]
+    r = correr(tmp_path, clientes, ["A"], criterio="parejo_clientes", criterio2="ruta_dia", margen_pct=0)
+    f = r["filas"][0]
+    assert f["legajo_reemplazo"] == "Y" and "desempate por ruta pareja por día entre 2 dentro del 0 %" in f["motivo"]
+
+
+def test_resumir_devuelve_ruta_dia_con_lo_propio_y_lo_recibido(tmp_path):
+    r = correr(tmp_path, _rutas() + [cli("a1", -32.950, -60.650, "A", dias=[1, 4], intervalo=2)], ["A"])
+    x = r["resumen"]["cargas"][0]
+    assert x["legajo"] == "X" and x["ruta_dia"] == [2.5, 2, 0, 0.5, 0, 0]

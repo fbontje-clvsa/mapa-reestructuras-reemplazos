@@ -24,10 +24,15 @@
   const redondeo1 = (x) => Math.round(x * 10) / 10;
   const cmpNum = (a, b) => (a < b ? -1 : a > b ? 1 : 0);   // sin restar: Infinity contra Infinity empata
   const CRITERIOS = { cercania: "Cercanía", parejo_clientes: "Parejo en clientes", parejo_kilos: "Parejo en kilos",
-                      parejo_visitas: "Parejo en visitas", mismo_pct: "Mismo % de aumento", nivelar: "Nivelar carteras" };
+                      parejo_visitas: "Parejo en visitas", mismo_pct: "Mismo % de aumento", nivelar: "Nivelar carteras",
+                      ruta_dia: "Ruta pareja por día" };
   const MEDIDAS = new Set(["clientes", "kilos", "visitas"]);
   // Criterios que pueden desempatar (criterio 2): los que tienen un atraso propio o la cercanía.
-  const CRITERIOS_2 = new Set(["cercania", "parejo_clientes", "parejo_kilos", "parejo_visitas"]);
+  const CRITERIOS_2 = new Set(["cercania", "parejo_clientes", "parejo_kilos", "parejo_visitas", "ruta_dia"]);
+  // Medida de un criterio de reparto: la del nombre en los "parejo"; ruta_dia reparte por visitas por semana;
+  // en "mismo %" y "nivelar" la elegida.
+  const medidaDe = (clave, medidaOp) => (clave === "cercania" ? null : clave.startsWith("parejo_") ? clave.slice("parejo_".length)
+    : clave === "ruta_dia" ? "visitas" : medidaOp);
   const DIAS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
   const redondeo2 = (x) => Math.round(x * 100) / 100;
   // Visitas por semana: con plan, días / intervalo; sin plan, 1 / frec_visita (que en realidad es el intervalo en
@@ -231,7 +236,7 @@
       throw new Error(`radio inválido: ${JSON.stringify(opciones.radio_m)} (tiene que ser un entero de metros mayor o igual a 1)`);
     }
     // Medida en la que se empareja: la del nombre en los "parejo", la elegida en "mismo %" y "nivelar".
-    const m = criterio === "cercania" ? null : criterio.startsWith("parejo_") ? criterio.slice("parejo_".length) : medidaOp;
+    const m = medidaDe(criterio, medidaOp);
     const etiqueta1 = criterio === "mismo_pct" || criterio === "nivelar" ? `${CRITERIOS[criterio]} (${m})` : CRITERIOS[criterio];
     // Criterio 2 (desempate): solo con un criterio 1 de reparto; con cercanía se ignora y no se valida.
     const criterio2 = criterio !== "cercania" && opciones.criterio2 != null ? opciones.criterio2 : null;
@@ -311,13 +316,27 @@
     const propias = carteraPropia(pool);
     const propioDe = (l) => { const p = propias.get(l); return !p ? 0 : m === "clientes" ? p.n : m === "kilos" ? p.kilos : p.visitas; };
     // Un medidor por criterio de reparto (el 1 y, si hay, el 2): su medida y lo que cada legajo recibió según ella.
-    const med1 = { clave: criterio, m, recibido: new Map() };
-    const med2 = criterio2 !== null && criterio2 !== "cercania" ? { clave: criterio2, m: criterio2.slice("parejo_".length), recibido: new Map() } : null;
+    // Con ruta_dia también llevan lo recibido por día (recibidoDia: legajo -> 6 cargas).
+    const nuevoMed = (clave, medida) => ({ clave, m: medida, recibido: new Map(), recibidoDia: new Map() });
+    const med1 = nuevoMed(criterio, m);
+    const med2 = criterio2 !== null && criterio2 !== "cercania" ? nuevoMed(criterio2, medidaDe(criterio2, medidaOp)) : null;
+    const ceros = [0, 0, 0, 0, 0, 0];
+    // Ruta del vendedor por día: su cartera de hoy en la sucursal (todo el pool, no solo lo que cae dentro del radio)
+    // más lo que recibió en este cálculo.
+    const rutaDia = (md, l) => {
+      const p = propias.get(l), r = md.recibidoDia.get(l) || ceros;
+      return ceros.map((_, d) => ((p && p.dia[d]) || 0) + r[d]);
+    };
     // Atraso de un candidato para el cliente del caso: el menor gana. Solo el criterio 1 puede ser mismo_pct o nivelar.
     function atrasoDe(md, l, caso) {
       const r = md.recibido.get(l) || 0;
       if (md.clave === "mismo_pct") { const p = propioDe(l); return p > 0 ? (r + pesoDe(caso.c, md.m)) / p : Infinity; }
       if (md.clave === "nivelar") return propioDe(l) + r;
+      if (md.clave === "ruta_dia") {
+        // Con plan, la carga más alta entre los días del cliente; sin plan, la ruta semanal total.
+        const ruta = rutaDia(md, l), cd = cargaDia(caso.c);
+        return cd.some((x) => x > 0) ? Math.max(...ruta.filter((_, d) => cd[d] > 0)) : ruta.reduce((a, b) => a + b, 0);
+      }
       return r;
     }
 
@@ -403,12 +422,28 @@
         notas.push(p > 0 ? `mismo % de aumento en ${m}: queda +${fmtEs((100 * (r + peso)) / p, 1)} %`
                          : `mismo % de aumento en ${m}: sin cartera hoy`);
       } else if (criterio === "nivelar") notas.push(`nivelar en ${m}: cartera más chica ${donde} (${fmtMedida(p + r, m)})`);
-      else notas.push(`parejo en ${m}: el que menos había recibido ${donde} (${fmtMedida(r, m)})`);
+      else if (criterio === "ruta_dia") {
+        const ruta = rutaDia(med1, leg), cd = cargaDia(caso.c);
+        if (cd.some((x) => x > 0)) {
+          // El día del cliente que queda con la carga más alta (a igual carga, el primero de la semana).
+          let dMax = -1;
+          cd.forEach((x, d) => { if (x > 0 && (dMax < 0 || ruta[d] + x > ruta[dMax] + cd[dMax])) dMax = d; });
+          notas.push(`ruta pareja por día: ${DIAS[dMax]} queda en ${fmtEs(ruta[dMax] + cd[dMax], 1)} visitas/sem ${donde}`);
+        } else {
+          notas.push(`ruta pareja por día (cliente sin plan): ruta semanal más liviana ${donde} (${fmtEs(ruta.reduce((a, b) => a + b, 0), 1)} visitas/sem)`);
+        }
+      } else notas.push(`parejo en ${m}: el que menos había recibido ${donde} (${fmtMedida(r, m)})`);
       if (!fallback && casi >= 2) {
         notas.push(`desempate por ${CRITERIOS[criterio2].toLowerCase()} entre ${casi} dentro del ${fmtEs(margen, margen % 1 ? 1 : 0)} %`);
       }
-      med1.recibido.set(leg, r + peso);
-      if (med2) med2.recibido.set(leg, (med2.recibido.get(leg) || 0) + pesoDe(caso.c, med2.m));
+      for (const md of [med1, med2]) {
+        if (!md) continue;
+        md.recibido.set(leg, (md.recibido.get(leg) || 0) + pesoDe(caso.c, md.m));
+        if (md.clave === "ruta_dia") {
+          const cd = cargaDia(caso.c), ant = md.recibidoDia.get(leg) || ceros;
+          md.recibidoDia.set(leg, ant.map((x, d) => x + cd[d]));
+        }
+      }
       const d = caso.dmin.get(leg);
       return asignado(leg, orden[1], d, fallback || d > cfg.umbral_revisar_m ? "REVISAR" : "OK", notas);
     }

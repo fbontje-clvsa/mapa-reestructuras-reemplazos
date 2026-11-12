@@ -322,6 +322,7 @@
           <option value="parejo_visitas">Parejo en visitas</option>
           <option value="mismo_pct">Mismo % de aumento</option>
           <option value="nivelar">Nivelar carteras</option>
+          <option value="ruta_dia">Ruta pareja por día</option>
         </select>
         <div id="r-criterio2-campo" hidden>
           <label class="campo" for="r-criterio2">Criterio 2 (desempate)</label>
@@ -331,6 +332,7 @@
             <option value="parejo_clientes">Parejo en clientes</option>
             <option value="parejo_kilos">Parejo en kilos</option>
             <option value="parejo_visitas">Parejo en visitas</option>
+            <option value="ruta_dia">Ruta pareja por día</option>
           </select>
         </div>
         <div id="r-margen-campo" hidden>
@@ -1120,7 +1122,14 @@ const DATOS = __DATOS__;
     parejo_visitas: "Lo que recibe cada uno suma visitas parecidas; los clientes más visitados se reparten primero.",
     mismo_pct: "Todos suben el mismo % sobre su cartera de hoy: el que tiene el doble recibe el doble.",
     nivelar: "El que tiene la cartera más chica recibe primero, para que las carteras queden parejas.",
+    ruta_dia: "Cada cliente conserva su día y su intervalo de visita y se lo lleva el vendedor cuya ruta de ese día (propia + recibida) es la más liviana.",
   };
+  // Sin plan de visitas no se puede repartir por día: la opción queda deshabilitada y la ayuda lo explica.
+  const sinPlanes = (DATOS.planes_info || {}).fuente === "sin datos" || !DATOS.planes_info;
+  if (sinPlanes) {
+    for (const id of ["r-criterio", "r-criterio2"]) document.querySelector(`#${id} option[value="ruta_dia"]`).disabled = true;
+    AYUDA_CRITERIO.ruta_dia += " No hay datos del plan de visitas: no se puede usar.";
+  }
   const AYUDA_CRITERIO2 = " El criterio 2 desempata: el criterio 1 arma la lista de los que van casi parejos (dentro del margen) y el criterio 2 elige entre ellos.";
   const CAMPOS_CRITERIO = ["r-criterio", "r-medida", "r-radio", "r-criterio2", "r-margen"];
   let criterioPrevio = CAMPOS_CRITERIO.map((id) => document.getElementById(id).value);
@@ -1130,7 +1139,7 @@ const DATOS = __DATOS__;
     document.getElementById("r-radio-campo").hidden = c === "cercania";
     // Criterio 2: no aplica con Cercanía y no puede repetir al criterio 1.
     const s2 = document.getElementById("r-criterio2");
-    for (const o of s2.options) o.disabled = o.value !== "" && o.value === c;
+    for (const o of s2.options) o.disabled = (o.value !== "" && o.value === c) || (sinPlanes && o.value === "ruta_dia");
     if (s2.value === c) s2.value = "";
     document.getElementById("r-criterio2-campo").hidden = c === "cercania";
     const con2 = c !== "cercania" && s2.value !== "";
@@ -1179,6 +1188,13 @@ const DATOS = __DATOS__;
       : "Plan de visitas: sin datos (no se puede usar Ruta pareja por día)";
   })();
 
+  // Una línea por día con la ruta propia + recibida (visitas por semana); el sábado solo si tiene algo.
+  function rutaPorDia(c) {
+    if (sinPlanes || !c.ruta_dia || !c.ruta_dia.some((x) => x > 0)) return "";
+    const txt = c.ruta_dia.map((x, d) => (d === 5 && !(x > 0) ? null : `${GDT_REEMPLAZOS.DIAS[d]} ${fmtV(x)}`)).filter(Boolean).join(" · ");
+    return `<div class="nota" title="Visitas por semana de cada día: cartera propia + lo que recibe">Ruta por día: ${txt}</div>`;
+  }
+
   // Resumen: la cartera a cubrir y, por reemplazante, cómo queda (lo de hoy + lo que recibe).
   function resumenReemplazos() {
     const cont = document.getElementById("r-resumen");
@@ -1207,6 +1223,7 @@ const DATOS = __DATOS__;
         `<tr><td>hoy</td><td>${fmtN(c.propio.n)}</td><td>${fmtKg(c.propio.kilos)}</td><td>${fmtV(c.propio.visitas)}</td></tr>` +
         `<tr class="recibe"><td>recibe</td><td>+${fmtN(c.n)}</td><td>+${fmtKg(c.kilos)}</td><td>+${fmtV(c.visitas)}</td></tr>` +
         `<tr class="queda"><td>queda</td><td>${fmtN(c.queda.n)}</td><td>${fmtKg(c.queda.kilos)}</td><td>${fmtV(c.queda.visitas)}</td></tr></table>` +
+        rutaPorDia(c) +
         `<div class="carga-pie">${tope}<button type="button" class="enlace excluir" title="Sacarlo del pool de reemplazantes y volver a calcular">Excluir y recalcular</button></div>`;
       d.onclick = () => { resaltado = resaltado === c.legajo ? null : c.legajo; resumenReemplazos(); dibujar(sucursalActual, false); };
       d.querySelector(".excluir").onclick = (e) => { e.stopPropagation(); excluir(c.legajo); };

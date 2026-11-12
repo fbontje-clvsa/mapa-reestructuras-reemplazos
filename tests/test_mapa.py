@@ -314,3 +314,10 @@ def test_plantilla_tiene_el_criterio_2_con_margen():
     assert 'const CAMPOS_CRITERIO = ["r-criterio", "r-medida", "r-radio", "r-criterio2", "r-margen"]' in plantilla
     assert "Criterio 2 (desempate)" in plantilla and "Margen de empate (%)" in plantilla
     assert "criterio2, margen_pct" in plantilla
+
+
+def test_plantilla_tiene_ruta_pareja_por_dia():
+    plantilla = (RAIZ / "static" / "plantilla.html").read_text(encoding="utf-8")
+    assert plantilla.count('<option value="ruta_dia">Ruta pareja por día</option>') == 2   # criterio 1 y criterio 2
+    assert "const sinPlanes" in plantilla and "function rutaPorDia(" in plantilla and "Ruta por día:" in plantilla
+    assert "No hay datos del plan de visitas" in plantilla
